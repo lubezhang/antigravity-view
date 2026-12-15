@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 CONFIG="${1:-release}"
-APP_VERSION="${APP_VERSION:-1.0.0}"
+APP_VERSION="${APP_VERSION:-0.5.2}"
 APP_BUILD_NUMBER="${APP_BUILD_NUMBER:-1}"
 echo "==> Building AntigravityView & antigravity-view-cli ($CONFIG, v$APP_VERSION+$APP_BUILD_NUMBER)..."
 swift build -c "$CONFIG"

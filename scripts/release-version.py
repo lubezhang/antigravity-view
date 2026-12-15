@@ -96,7 +96,7 @@ def cmd_next_version(args: argparse.Namespace) -> int:
         next_ver = tuple(int(p) for p in cleaned.split("."))  # type: ignore[assignment]
         chosen_bump = "custom"
     elif prev_ver is None:
-        next_ver = (1, 0, 0)
+        next_ver = (0, 5, 2)
         chosen_bump = "initial"
     else:
         chosen_bump = detect_auto_bump(commits) if args.bump == "auto" else args.bump
