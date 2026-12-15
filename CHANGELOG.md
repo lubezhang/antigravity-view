@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to **Antigravity View** are documented in this file.
+Versions and release notes are automatically maintained by GitHub Actions on pushes to `main`.
+
+## [v1.0.0](https://github.com/lubezhang/antigravity-view/releases/tag/v1.0.0) - 2026-12-15
+
+### Features
+
+- add real-time paid account runway estimator and calibrate quota alignment ([`d551a2a`](https://github.com/lubezhang/antigravity-view/commit/d551a2a91ddc6bb1001a203f8b835831d7c4489c))
+- revamp token usage analytics, add refresh token extractor, and refine UI ([`145e665`](https://github.com/lubezhang/antigravity-view/commit/145e665afcce0e31b5121f8306c4545e41f80983))
+- initial commit of AntigravityView macOS multi-account manager ([`c626c38`](https://github.com/lubezhang/antigravity-view/commit/c626c38846ae78f1197949b3fe91771dcd97c358))
+
+### Documentation, CI & Chores
+
+- add GitHub Actions CI and automated macOS release pipeline ([`c4f3668`](https://github.com/lubezhang/antigravity-view/commit/c4f366860dff98602dbe2ca3388c4792ed931b89))
+- add English README.md ([`85be00c`](https://github.com/lubezhang/antigravity-view/commit/85be00c0bfd4a1366dee911770f5d96b07a4a554))
