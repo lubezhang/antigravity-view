@@ -135,6 +135,19 @@ struct TokenUsageView: View {
 
                 sectionDivider
 
+                // Module 2.5: Paid Account Pool Real-time Runway Estimator (excludes free accounts)
+                PaidAccountRunwaySection(
+                    estimate: appState.paidRunwayEstimate,
+                    selectedWindow: appState.runwayWindowSelection,
+                    includeCache: filter.includeCache,
+                    isRefreshing: scanning,
+                    onSelectWindow: { appState.setRunwayWindow($0) },
+                    onOpenCalibration: { showForecastAndHookSheet = true }
+                )
+                .padding(.vertical, 18)
+
+                sectionDivider
+
                 // Module 3: Dual Horizontal Ratio Bars
                 dualRatioSection(rep)
                     .padding(.vertical, 18)

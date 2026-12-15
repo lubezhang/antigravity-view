@@ -242,4 +242,298 @@ struct AntigravityCoreTests {
         #expect(totp?.code.count == 6)
         #expect((totp?.remainingSeconds ?? 0) >= 1 && (totp?.remainingSeconds ?? 0) <= 30)
     }
+
+    @Test("PaidAccountRunwayEngine strictly ignores free, unknown, and disabled accounts")
+    func testPaidAccountRunwayIgnoresFreeAccounts() {
+        let nowMs: Int64 = 1_797_300_000_000
+        let iso = ISO8601DateFormatter()
+        let reset5h = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 3 * 3600_000) / 1000.0))
+        let resetWk = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 5 * 86_400_000) / 1000.0))
+
+        func makeAccount(email: String, tier: String?, disabled: Bool = false, pct5h: Int = 100, pctWk: Int = 100) -> Account {
+            Account(
+                email: email,
+                disabled: disabled,
+                quota: QuotaData(
+                    quotaSummaryGroups: [
+                        QuotaSummaryGroup(id: "gemini", name: "Gemini", windows: [
+                            QuotaSummaryWindow(id: "gemini:5h", period: "5h", percentage: pct5h, resetTime: reset5h),
+                            QuotaSummaryWindow(id: "gemini:weekly", period: "weekly", percentage: pctWk, resetTime: resetWk)
+                        ])
+                    ],
+                    subscriptionTier: tier
+                )
+            )
+        }
+
+        let call = TokenCallRecord(
+            conversationId: "c1",
+            conversationTitle: "test",
+            stepIndex: 1,
+            timestampMs: nowMs - 10 * 60_000,
+            modelId: "gemini-4-neon",
+            exact: TokenTotals(inputTokens: 100_000, outputTokens: 20_000),
+            costUsd: 2.0
+        )
+
+        // Only free accounts -> unavailable
+        let freeOnly = PaidAccountRunwayEngine.estimate(
+            accounts: [
+                makeAccount(email: "f1@example.com", tier: "free-tier"),
+                makeAccount(email: "f2@example.com", tier: "standard-tier"),
+                makeAccount(email: "f3@example.com", tier: "aida-tier")
+            ],
+            calls: [call],
+            nowMs: nowMs
+        )
+        #expect(freeOnly.eligiblePaidCount == 0)
+        #expect(freeOnly.ignoredFreeCount == 3)
+        #expect(freeOnly.healthLevel == .unavailable)
+        #expect(freeOnly.unavailableReason != nil)
+
+        // Mixed accounts -> only enabled Pro & Ultra included
+        let mixed = PaidAccountRunwayEngine.estimate(
+            accounts: [
+                makeAccount(email: "free@example.com", tier: "free-tier"),
+                makeAccount(email: "unknown@example.com", tier: nil),
+                makeAccount(email: "disabled-pro@example.com", tier: "g1-pro-tier", disabled: true),
+                makeAccount(email: "pro@example.com", tier: "g1-pro-tier", pct5h: 50, pctWk: 100),
+                makeAccount(email: "ultra5x@example.com", tier: "g1-ultra-lite-tier", pct5h: 100, pctWk: 100)
+            ],
+            calls: [call],
+            nowMs: nowMs
+        )
+        #expect(mixed.eligiblePaidCount == 2)
+        #expect(mixed.ignoredFreeCount == 1)
+        #expect(mixed.ignoredUnknownCount == 1)
+        #expect(mixed.unavailablePaidCount == 1)
+        // Pro 50% of $12 = $6; Ultra 5x 100% of $60 = $60 -> total immediate = $66
+        #expect(abs(mixed.totalImmediateAvailableUsd - 66.0) < 0.01)
+        // At $2/h burn rate, stock runway = 33h
+        #expect(abs((mixed.stockRunwayHours ?? 0) - 33.0) < 0.01)
+    }
+
+    @Test("PaidAccountRunwayEngine event-driven reset simulation & sustainability")
+    func testPaidAccountRunwayResetSimulationAndSustainability() {
+        let nowMs: Int64 = 1_797_300_000_000
+        let iso = ISO8601DateFormatter()
+        let reset5hIn4h = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 4 * 3600_000) / 1000.0))
+        let resetWkIn6d = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 6 * 86_400_000) / 1000.0))
+
+        let singlePro = Account(
+            email: "pro@example.com",
+            quota: QuotaData(
+                quotaSummaryGroups: [
+                    QuotaSummaryGroup(id: "gemini", name: "Gemini", windows: [
+                        QuotaSummaryWindow(id: "gemini:5h", period: "5h", percentage: 100, resetTime: reset5hIn4h),
+                        QuotaSummaryWindow(id: "gemini:weekly", period: "weekly", percentage: 100, resetTime: resetWkIn6d)
+                    ])
+                ],
+                subscriptionTier: "g1-pro-tier"
+            )
+        )
+
+        // Heavy burn: $6/h -> single Pro 5h cap ($12) runs out in 2h before the 4h reset -> 5h bottleneck!
+        let heavyCall = TokenCallRecord(
+            conversationId: "c-heavy",
+            conversationTitle: "heavy",
+            stepIndex: 1,
+            timestampMs: nowMs - 15 * 60_000,
+            modelId: "gemini-4-neon",
+            exact: TokenTotals(inputTokens: 500_000, outputTokens: 100_000),
+            costUsd: 6.0
+        )
+        let heavy = PaidAccountRunwayEngine.estimate(
+            accounts: [singlePro],
+            calls: [heavyCall],
+            windowSelection: .last1Hour,
+            nowMs: nowMs
+        )
+        #expect(heavy.isSustainable == false)
+        #expect(abs((heavy.continuousRunwayHours ?? 0) - 2.0) < 0.05)
+        #expect(heavy.bottleneck == .fiveHourRateLimited)
+        #expect(heavy.nextRecoveryAtMs == nowMs + 4 * 3600_000)
+
+        // Light burn: $0.20/h < Pro weekly regen ($48/168 = $0.2857/h) -> sustainable (> 30 days)
+        let lightCall = TokenCallRecord(
+            conversationId: "c-light",
+            conversationTitle: "light",
+            stepIndex: 1,
+            timestampMs: nowMs - 15 * 60_000,
+            modelId: "gemini-4-hydrogen",
+            exact: TokenTotals(inputTokens: 50_000, outputTokens: 5_000),
+            costUsd: 0.20
+        )
+        let light = PaidAccountRunwayEngine.estimate(
+            accounts: [singlePro],
+            calls: [lightCall],
+            windowSelection: .last1Hour,
+            nowMs: nowMs
+        )
+        #expect(light.isSustainable == true)
+        #expect(light.healthLevel == .sustainable)
+        #expect((light.steadyStateLoadRatio ?? 99) < 1.0)
+    }
+
+    @Test("PaidAccountRunwayEngine auto window fallback & calibrated capacity baseline")
+    func testPaidAccountRunwayAutoWindowFallbackAndCalibration() {
+        let nowMs: Int64 = 1_797_300_000_000
+        let iso = ISO8601DateFormatter()
+        let reset5h = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 5 * 3600_000) / 1000.0))
+        let resetWk = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 7 * 86_400_000) / 1000.0))
+
+        let pro = Account(
+            email: "pro@example.com",
+            quota: QuotaData(
+                quotaSummaryGroups: [
+                    QuotaSummaryGroup(id: "gemini", name: "Gemini", windows: [
+                        QuotaSummaryWindow(id: "gemini:5h", period: "5h", percentage: 100, resetTime: reset5h),
+                        QuotaSummaryWindow(id: "gemini:weekly", period: "weekly", percentage: 100, resetTime: resetWk)
+                    ])
+                ],
+                subscriptionTier: "g1-pro-tier"
+            )
+        )
+
+        // Call occurred 2 days ago -> auto should fall back to last7Days
+        let oldCall = TokenCallRecord(
+            conversationId: "c-old",
+            conversationTitle: "old",
+            stepIndex: 1,
+            timestampMs: nowMs - 48 * 3600_000,
+            modelId: "gemini-4-neon",
+            exact: TokenTotals(inputTokens: 1_000_000, outputTokens: 200_000),
+            costUsd: 16.8
+        )
+
+        let cal = QuotaCalibrationResult(
+            attributionMode: "attributed",
+            crossAccountContaminated: false,
+            confidence: "high",
+            weeklyDrop: 45,
+            fiveHourDrop: 50,
+            geminiCostUsd: 36,
+            thirdPartyCostUsd: 0,
+            bestWeeklyUsd: 80.0,
+            bestFiveHourUsd: 20.0,
+            mixIsObserved: true,
+            tokenMix: (0.1, 0.02, 0.88, 0.0),
+            benchmarks: []
+        )
+
+        let est = PaidAccountRunwayEngine.estimate(
+            accounts: [pro],
+            calls: [oldCall],
+            calibration: cal,
+            windowSelection: .auto,
+            nowMs: nowMs
+        )
+        #expect(est.activeBurnRate.window == .last7Days)
+        #expect(est.capacitySource == .calibrated)
+        #expect(abs(est.proFiveHourCapacityUsd - 20.0) < 0.01)
+        #expect(abs(est.proWeeklyCapacityUsd - 80.0) < 0.01)
+        // $16.8 / 168h = $0.10/h; stock $20 / $0.10/h = 200h
+        #expect(abs((est.stockRunwayHours ?? 0) - 200.0) < 0.1)
+        #expect(est.isSustainable == true)
+    }
+
+    @Test("PaidAccountRunwayEngine dual-pool bottleneck & active-account post-refresh deduction")
+    func testPaidAccountRunwayDualPoolAndPostRefreshDeduction() {
+        let nowMs: Int64 = 1_797_300_000_000
+        let iso = ISO8601DateFormatter()
+        let reset5h = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 4 * 3600_000) / 1000.0))
+        let resetWk = iso.string(from: Date(timeIntervalSince1970: Double(nowMs + 6 * 86_400_000) / 1000.0))
+        let updatedSec = (nowMs - 20 * 60_000) / 1000 // refreshed 20m ago
+
+        let acc = Account(
+            id: "acc-active",
+            email: "active-pro@example.com",
+            quota: QuotaData(
+                quotaSummaryGroups: [
+                    QuotaSummaryGroup(id: "gemini", name: "Gemini", windows: [
+                        QuotaSummaryWindow(id: "gemini:5h", period: "5h", percentage: 100, resetTime: reset5h),
+                        QuotaSummaryWindow(id: "gemini:weekly", period: "weekly", percentage: 100, resetTime: resetWk)
+                    ]),
+                    QuotaSummaryGroup(id: "claude", name: "Claude", windows: [
+                        QuotaSummaryWindow(id: "claude:5h", period: "5h", percentage: 25, resetTime: reset5h),
+                        QuotaSummaryWindow(id: "claude:weekly", period: "weekly", percentage: 100, resetTime: resetWk)
+                    ])
+                ],
+                subscriptionTier: "g1-pro-tier",
+                quotaSummaryUpdatedAt: updatedSec,
+                lastUpdated: updatedSec
+            )
+        )
+
+        // 1. Mixed Gemini ($2/h) + Claude ($3/h): Claude has only 25% of $12 = $3 left (and $1 spent after refresh -> $2 left),
+        // so Claude pool is binding and runs out much earlier than Gemini (100% full).
+        let calls: [TokenCallRecord] = [
+            TokenCallRecord(
+                conversationId: "c1", conversationTitle: "t1", stepIndex: 1,
+                timestampMs: nowMs - 40 * 60_000, modelId: "gemini-4-neon",
+                exact: TokenTotals(inputTokens: 100_000), costUsd: 2.0
+            ),
+            TokenCallRecord(
+                conversationId: "c2", conversationTitle: "t2", stepIndex: 2,
+                timestampMs: nowMs - 30 * 60_000, modelId: "claude-sonnet-4-6",
+                exact: TokenTotals(inputTokens: 100_000), costUsd: 2.0
+            ),
+            // Occurs AFTER quota refresh (10m ago) -> deducted from active account!
+            TokenCallRecord(
+                conversationId: "c3", conversationTitle: "t3", stepIndex: 3,
+                timestampMs: nowMs - 10 * 60_000, modelId: "claude-sonnet-4-6",
+                exact: TokenTotals(inputTokens: 50_000), costUsd: 1.0
+            )
+        ]
+
+        let est = PaidAccountRunwayEngine.estimate(
+            accounts: [acc],
+            calls: calls,
+            windowSelection: .last1Hour,
+            currentAccountId: "acc-active",
+            nowMs: nowMs
+        )
+        #expect(est.bindingPool == .claude)
+        #expect(abs(est.pendingLocalDeductionUsd - 1.0) < 0.01)
+        // Claude 25% of $12 = $3, minus $1 post-refresh = $2 left; burn rate = $3/h -> 0.667h
+        #expect(abs(est.totalImmediateAvailableUsd - 2.0) < 0.01)
+        #expect(abs((est.stockRunwayHours ?? 0) - (2.0 / 3.0)) < 0.02)
+    }
+
+    @Test("QuotaCalibrationEngine excludes Carbon from Gemini shared pool and weights tier multipliers")
+    func testQuotaCalibrationTierWeightingAndCarbonExclusion() {
+        let nowMs: Int64 = 1_797_300_000_000
+        let startMs = nowMs - 24 * 3600_000
+        let rst5h = nowMs + 2 * 3600_000
+
+        // Pro (1x) drops 50% + Ultra 5x (5x) drops 10% -> weighted 1x Pro equivalent drop = 50*1 + 10*5 = 100%
+        let obs: [QuotaObservation] = [
+            QuotaObservation(accountId: "pro1", accountCreatedAt: 1, metric: "gemini-5h", label: "5h", observedAt: startMs + 1000, remaining: 100, resetAt: rst5h),
+            QuotaObservation(accountId: "pro1", accountCreatedAt: 1, metric: "gemini-5h", label: "5h", observedAt: startMs + 5000, remaining: 50, resetAt: rst5h),
+            QuotaObservation(accountId: "ultra1", accountCreatedAt: 1, metric: "gemini-5h", label: "5h", observedAt: startMs + 1000, remaining: 100, resetAt: rst5h),
+            QuotaObservation(accountId: "ultra1", accountCreatedAt: 1, metric: "gemini-5h", label: "5h", observedAt: startMs + 5000, remaining: 90, resetAt: rst5h)
+        ]
+
+        let byModel: [ModelUsageBreakdown] = [
+            ModelUsageBreakdown(modelId: "gemini-4-neon", exact: TokenTotals(inputTokens: 600_000), estimatedCostUsd: 15.0),
+            // Carbon must be excluded from Gemini shared pool calibration!
+            ModelUsageBreakdown(modelId: "gemini-4-carbon", exact: TokenTotals(inputTokens: 500_000), estimatedCostUsd: 50.0)
+        ]
+
+        let cal = QuotaCalibrationEngine.calibrate(
+            observations: obs,
+            inScopeAccountIds: ["pro1", "ultra1"],
+            accountMultipliers: ["pro1": 1.0, "ultra1": 5.0],
+            byModel: byModel,
+            attributionCoverageRatio: 1.0,
+            windowStartMs: startMs,
+            windowEndMs: nowMs,
+            currentRemainingFractionSum: 1.0,
+            nowMs: nowMs
+        )
+        #expect(abs(cal.fiveHourDrop - 100.0) < 0.01)
+        #expect(abs(cal.geminiCostUsd - 15.0) < 0.01)
+        #expect(abs((cal.bestFiveHourUsd ?? 0) - 15.0) < 0.01)
+        #expect(abs(cal.calibrationSpanHours - 24.0) < 0.01)
+    }
 }

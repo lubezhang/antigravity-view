@@ -115,6 +115,10 @@ public final class AppState {
     var precomputedTokenReportScannedAtMs: Int64 = 0
     public var calibrationResult: QuotaCalibrationResult?
     public var forecastResult: ProQuotaForecastResult?
+    public var runwayWindowSelection: RunwayBurnRateWindow = .auto
+    public var paidRunwayEstimate: PaidAccountRunwayEstimate = .empty()
+    private var isRefreshingTokenUsage = false
+    private var liveTokenScanTask: Task<Void, Never>?
     public var mfaEntries: [MfaVaultEntry] = []
     public var switchHistory: [SwitchHistoryEntry] = []
     public var rehydrateStatus: RehydrateHookStatus = RehydrateHookService.status()
@@ -312,9 +316,23 @@ public final class AppState {
         }
 
         await refreshTokenUsageAndForecast(force: false)
+        startLiveTokenUsageTimer()
+    }
+
+    private func startLiveTokenUsageTimer() {
+        liveTokenScanTask?.cancel()
+        liveTokenScanTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                guard let self else { break }
+                await self.refreshTokenUsageAndForecast(force: false)
+            }
+        }
     }
 
     public func shutdownGracefully() async {
+        liveTokenScanTask?.cancel()
         speedTestTask?.cancel()
         idleKeepAliveTask?.cancel()
         await cdpManager.stopAllAndDispose()
@@ -342,26 +360,60 @@ public final class AppState {
             currentSpeedTestReport = speedTestHistory.first
         }
         detectedSystemProxy = GeminiSpeedTestService.detectSystemProxySummary()
+        recomputePaidRunway()
         onMenuBarNeedsRefresh?()
     }
 
+    public func setRunwayWindow(_ window: RunwayBurnRateWindow) {
+        guard runwayWindowSelection != window else { return }
+        runwayWindowSelection = window
+        recomputePaidRunway()
+    }
+
+    public func recomputePaidRunway(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+        paidRunwayEstimate = PaidAccountRunwayEngine.estimate(
+            accounts: accounts,
+            calls: tokenSnapshot.calls,
+            calibration: calibrationResult,
+            windowSelection: runwayWindowSelection,
+            currentAccountId: currentAccountId,
+            nowMs: nowMs
+        )
+    }
+
     public func refreshTokenUsageAndForecast(force: Bool) async {
+        guard !isRefreshingTokenUsage else { return }
+        isRefreshingTokenUsage = true
+        defer { isRefreshingTokenUsage = false }
+
         let spans = await attributionSampler.currentSpans()
         let snap = await tokenScanner.scan(force: force, attributionSpans: spans)
         let accountsCopy = self.accounts
+        let currentAccIdCopy = self.currentAccountId
+        let windowSelectionCopy = self.runwayWindowSelection
         let (cal, forecast) = await tokenScanner.computeCalibrationAndForecast(
             accounts: accountsCopy,
             snapshot: snap,
             attributionSpans: spans
         )
-        let defaultReport = await Task.detached(priority: .userInitiated) {
-            TokenUsageAnalytics.buildReport(snapshot: snap, filter: TokenUsageFilterState())
+        let (defaultReport, runway) = await Task.detached(priority: .userInitiated) {
+            let report = TokenUsageAnalytics.buildReport(snapshot: snap, filter: TokenUsageFilterState())
+            let est = PaidAccountRunwayEngine.estimate(
+                accounts: accountsCopy,
+                calls: snap.calls,
+                calibration: cal,
+                windowSelection: windowSelectionCopy,
+                currentAccountId: currentAccIdCopy,
+                nowMs: snap.scannedAtMs
+            )
+            return (report, est)
         }.value
         self.tokenSnapshot = snap
         self.precomputedTokenReport = defaultReport
         self.precomputedTokenReportScannedAtMs = snap.scannedAtMs
         self.calibrationResult = cal
         self.forecastResult = forecast
+        self.paidRunwayEstimate = runway
     }
 
     public func updateConfig(_ mutate: (inout AppConfig) -> Void) {

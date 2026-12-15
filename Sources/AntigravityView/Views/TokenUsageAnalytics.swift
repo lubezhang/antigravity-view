@@ -410,6 +410,91 @@ enum TokenUsageFormatter {
     static func isoDate(_ date: Date) -> String {
         isoDateFormatter.string(from: date)
     }
+
+    static func runwayDuration(hours: Double, isSustainable: Bool = false, horizonDays: Int = 30) -> String {
+        if isSustainable {
+            return "可持续使用 (\(horizonDays)天+)"
+        }
+        guard hours.isFinite, hours >= 0 else { return "—" }
+        let totalMinutes = Int((hours * 60.0).rounded())
+        if totalMinutes <= 0 { return "已耗尽" }
+        if totalMinutes < 60 {
+            return "\(totalMinutes) 分钟"
+        }
+        let totalHours = totalMinutes / 60
+        let remMinutes = totalMinutes % 60
+        if totalHours < 24 {
+            return remMinutes > 0 ? "\(totalHours) 小时 \(remMinutes) 分" : "\(totalHours) 小时"
+        }
+        let days = totalHours / 24
+        let remHours = totalHours % 24
+        return remHours > 0 ? "\(days) 天 \(remHours) 小时" : "\(days) 天"
+    }
+
+    static func compactRunwayDuration(hours: Double, isSustainable: Bool = false, horizonDays: Int = 30) -> String {
+        if isSustainable {
+            return "\(horizonDays)天+"
+        }
+        guard hours.isFinite, hours >= 0 else { return "—" }
+        let totalMinutes = Int((hours * 60.0).rounded())
+        if totalMinutes <= 0 { return "已耗尽" }
+        if totalMinutes < 60 {
+            return "\(totalMinutes)分"
+        }
+        let totalHours = totalMinutes / 60
+        let remMinutes = totalMinutes % 60
+        if totalHours < 24 {
+            return remMinutes > 0 ? "\(totalHours)h \(remMinutes)m" : "\(totalHours)h"
+        }
+        let days = totalHours / 24
+        let remHours = totalHours % 24
+        return remHours > 0 ? "\(days)天\(remHours)h" : "\(days)天"
+    }
+
+    static func tokenRatePerHour(_ tokensPerHour: Double) -> String {
+        guard tokensPerHour.isFinite, tokensPerHour > 0 else { return "0 / h" }
+        if tokensPerHour >= 100_000_000 {
+            return String(format: "%.2f 亿 / h", tokensPerHour / 100_000_000.0)
+        }
+        if tokensPerHour >= 10_000 {
+            return String(format: "%.1f 万 / h", tokensPerHour / 10_000.0)
+        }
+        return "\(groupedInt(UInt64(tokensPerHour.rounded()))) / h"
+    }
+
+    static func usdRatePerHour(_ usdPerHour: Double) -> String {
+        guard usdPerHour.isFinite, usdPerHour > 0 else { return "$0.00 / h" }
+        if usdPerHour < 0.01 {
+            return String(format: "$%.4f / h", usdPerHour)
+        }
+        return String(format: "$%.2f / h", usdPerHour)
+    }
+
+    static func exactClock(_ ms: Int64) -> String {
+        let target = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        let cal = Calendar.current
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        if cal.isDateInToday(target) {
+            fmt.dateFormat = "今天 HH:mm"
+        } else if cal.isDateInTomorrow(target) {
+            fmt.dateFormat = "明天 HH:mm"
+        } else {
+            fmt.dateFormat = "MM-dd HH:mm"
+        }
+        return fmt.string(from: target)
+    }
+
+    static func countdownFromMs(_ targetMs: Int64, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> String {
+        let secs = Int((targetMs - nowMs) / 1000)
+        if secs <= 0 { return "即将刷新" }
+        let d = secs / 86_400
+        let h = (secs % 86_400) / 3600
+        let m = (secs % 3600) / 60
+        if d >= 1 { return h > 0 ? "\(d)天\(h)时后" : "\(d)天后" }
+        if h >= 1 { return m > 0 ? "\(h)时\(m)分后" : "\(h)小时后" }
+        return "\(max(1, m))分钟后"
+    }
 }
 
 // MARK: - Analytics Aggregation Engine

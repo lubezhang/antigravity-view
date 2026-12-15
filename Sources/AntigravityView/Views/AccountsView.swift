@@ -237,11 +237,17 @@ struct AccountsView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     }
                 }
-                Text(hasActiveFilter
-                     ? "匹配 \(filteredAccounts.count) / \(appState.accounts.count) 个账号"
-                     : "\(appState.accounts.count) 个账号 · \(healthyCount) 个健康可用")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text(hasActiveFilter
+                         ? "匹配 \(filteredAccounts.count) / \(appState.accounts.count) 个账号"
+                         : "\(appState.accounts.count) 个账号 · \(healthyCount) 个健康可用")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+
+                    AccountsHeaderRunwayPill(estimate: appState.paidRunwayEstimate) {
+                        appState.selectedSection = .tokenUsage
+                    }
+                }
             }
             Spacer(minLength: DS.Space.m)
 

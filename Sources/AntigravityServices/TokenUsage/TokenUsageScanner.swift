@@ -232,6 +232,8 @@ public actor TokenUsageScanner {
     }
 
     /// Compute Quota Calibration + 14-Day Pro Forecast combining SQLite quota history & scanned token usage.
+    /// Aligns token spend strictly to the exact `[obsMinMs, obsMaxMs]` window observed in SQLite quota history
+    /// (preventing multi-month cumulative token spend from inflating single-account capacity estimates).
     public func computeCalibrationAndForecast(
         accounts: [Account],
         snapshot: TokenUsageSnapshot,
@@ -242,28 +244,63 @@ public actor TokenUsageScanner {
         let sinceMs = nowMs - Int64(max(1, min(180, windowDays))) * 24 * 3600 * 1000
         let obs = (try? quotaHistoryStore.query(sinceMs: sinceMs)) ?? []
 
-        let proAccounts = accounts.filter { acc in
-            !acc.disabled && !acc.pendingOAuth && TierNormalizer.normalize(acc.quota?.subscriptionTier).tierClass == .pro
+        // Include all enabled paid accounts (PRO + ULTRA), weighted by their capacity multiplier relative to 1x Pro.
+        let paidAccounts = accounts.filter { acc in
+            guard !acc.disabled && !acc.pendingOAuth else { return false }
+            let tier = TierNormalizer.normalize(acc.quota?.subscriptionTier ?? acc.quota?.tierId)
+            return tier.tierClass == .pro || tier.tierClass == .ultra
         }
-        let inScopeIds = Set(proAccounts.isEmpty ? accounts.map(\.id) : proAccounts.map(\.id))
+        let inScopeAccounts = paidAccounts.isEmpty ? accounts : paidAccounts
+        let inScopeIds = Set(inScopeAccounts.map(\.id))
 
-        let windowConvs = snapshot.conversations.filter { $0.lastModifiedMs >= sinceMs }
+        var accountMultipliers: [String: Double] = [:]
+        for acc in inScopeAccounts {
+            let tier = TierNormalizer.normalize(acc.quota?.subscriptionTier ?? acc.quota?.tierId)
+            let m = PaidAccountRunwayEngine.capacityMultiplier(for: tier)
+            accountMultipliers[acc.id] = m > 0 ? m : 1.0
+        }
+
+        // Determine exact time span covered by quota observations for in-scope paid accounts.
+        let relevantMetrics: Set<String> = ["gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"]
+        let inScopeWindowObs = obs.filter { inScopeIds.contains($0.accountId) && relevantMetrics.contains($0.metric) }
+        let obsMinMs = inScopeWindowObs.map(\.observedAt).min()
+        let obsMaxMs = inScopeWindowObs.map(\.observedAt).max()
+
+        let calWindowStartMs: Int64
+        let calWindowEndMs: Int64
+        if let lo = obsMinMs, let hi = obsMaxMs, hi > lo {
+            calWindowStartMs = max(sinceMs, lo)
+            calWindowEndMs = min(nowMs, hi)
+        } else {
+            calWindowStartMs = sinceMs
+            calWindowEndMs = nowMs
+        }
+
+        // Aggregate per-model token spend strictly inside `[calWindowStartMs, calWindowEndMs]` for calibration,
+        // and inside `[sinceMs, nowMs]` (14d) for forecast.
+        let byModelCalibrated = Self.aggregateModels(calls: snapshot.calls, fromMs: calWindowStartMs, toMs: calWindowEndMs)
+        let byModel14d = Self.aggregateModels(calls: snapshot.calls, fromMs: sinceMs, toMs: nowMs)
+
+        let windowConvs = snapshot.conversations.filter { $0.lastModifiedMs >= calWindowStartMs && $0.lastModifiedMs <= calWindowEndMs }
         let attributedCount = windowConvs.filter { $0.attributedAccountId != nil }.count
         let coverage = windowConvs.isEmpty ? 0.0 : Double(attributedCount) / Double(windowConvs.count)
 
-        let remSum = proAccounts.reduce(0.0) { accSum, a in
-            let wins = (a.quota?.quotaSummaryGroups ?? []).flatMap(\.windows)
+        let remSum = inScopeAccounts.reduce(0.0) { accSum, a in
+            let effQ = a.quota.map { QuotaProjection.effectiveAt($0, nowMs: nowMs) }
+            let wins = (effQ?.quotaSummaryGroups ?? []).flatMap(\.windows)
             let wk = wins.first { $0.id.lowercased().contains("gemini") && $0.period.lowercased().contains("week") }
-            return accSum + Double(wk?.percentage ?? 0) / 100.0
+            let weight = accountMultipliers[a.id] ?? 1.0
+            return accSum + (Double(wk?.percentage ?? 0) / 100.0) * weight
         }
 
         let cal = QuotaCalibrationEngine.calibrate(
             observations: obs,
             inScopeAccountIds: inScopeIds,
-            byModel: snapshot.byModel,
+            accountMultipliers: accountMultipliers,
+            byModel: byModelCalibrated,
             attributionCoverageRatio: coverage,
-            windowStartMs: sinceMs,
-            windowEndMs: nowMs,
+            windowStartMs: calWindowStartMs,
+            windowEndMs: calWindowEndMs,
             currentRemainingFractionSum: remSum,
             nowMs: nowMs
         )
@@ -271,10 +308,34 @@ public actor TokenUsageScanner {
         let forecast = QuotaForecastEngine.forecast14Days(
             accounts: accounts,
             calibration: cal,
-            byModel14d: snapshot.byModel,
+            byModel14d: byModel14d,
             nowMs: nowMs
         )
         return (cal, forecast)
+    }
+
+    private static func aggregateModels(
+        calls: [TokenCallRecord],
+        fromMs: Int64,
+        toMs: Int64
+    ) -> [ModelUsageBreakdown] {
+        var agg: [String: ModelUsageBreakdown] = [:]
+        for call in calls {
+            guard call.timestampMs >= fromMs && call.timestampMs <= toMs else { continue }
+            var cur = agg[call.modelId] ?? ModelUsageBreakdown(modelId: call.modelId)
+            cur.exact.add(call.exact)
+            cur.estimatedOutputTokens &+= call.estimatedOutputTokens
+            cur.turnCount += 1
+            let cost = call.costUsd > 0
+                ? call.costUsd
+                : (call.exact.totalTokens > 0
+                    ? TokenPricing.calculateCost(totals: call.exact, modelId: call.modelId, timestampMs: call.timestampMs).costUsd
+                    : 0)
+            cur.estimatedCostUsd += cost
+            cur.cacheSavingsUsd += call.cacheSavingsUsd
+            agg[call.modelId] = cur
+        }
+        return agg.values.sorted { $0.exact.totalTokens > $1.exact.totalTokens }
     }
 
     // MARK: - Private Read-Only Parsers

@@ -384,6 +384,49 @@ public struct QuotaCalibrationResult: Sendable, Equatable {
     public var mixIsObserved: Bool
     public var tokenMix: (input: Double, output: Double, cacheRead: Double, cacheWrite: Double)
     public var benchmarks: [BenchmarkModelCapacity]
+    public var calibrationSpanHours: Double
+    public var thirdPartyWeeklyDrop: Double
+    public var thirdPartyFiveHourDrop: Double
+    public var bestThirdPartyWeeklyUsd: Double?
+    public var bestThirdPartyFiveHourUsd: Double?
+
+    public init(
+        attributionMode: String,
+        crossAccountContaminated: Bool,
+        confidence: String,
+        weeklyDrop: Double,
+        fiveHourDrop: Double,
+        geminiCostUsd: Double,
+        thirdPartyCostUsd: Double,
+        bestWeeklyUsd: Double?,
+        bestFiveHourUsd: Double?,
+        mixIsObserved: Bool,
+        tokenMix: (input: Double, output: Double, cacheRead: Double, cacheWrite: Double),
+        benchmarks: [BenchmarkModelCapacity],
+        calibrationSpanHours: Double = 0,
+        thirdPartyWeeklyDrop: Double = 0,
+        thirdPartyFiveHourDrop: Double = 0,
+        bestThirdPartyWeeklyUsd: Double? = nil,
+        bestThirdPartyFiveHourUsd: Double? = nil
+    ) {
+        self.attributionMode = attributionMode
+        self.crossAccountContaminated = crossAccountContaminated
+        self.confidence = confidence
+        self.weeklyDrop = weeklyDrop
+        self.fiveHourDrop = fiveHourDrop
+        self.geminiCostUsd = geminiCostUsd
+        self.thirdPartyCostUsd = thirdPartyCostUsd
+        self.bestWeeklyUsd = bestWeeklyUsd
+        self.bestFiveHourUsd = bestFiveHourUsd
+        self.mixIsObserved = mixIsObserved
+        self.tokenMix = tokenMix
+        self.benchmarks = benchmarks
+        self.calibrationSpanHours = calibrationSpanHours
+        self.thirdPartyWeeklyDrop = thirdPartyWeeklyDrop
+        self.thirdPartyFiveHourDrop = thirdPartyFiveHourDrop
+        self.bestThirdPartyWeeklyUsd = bestThirdPartyWeeklyUsd
+        self.bestThirdPartyFiveHourUsd = bestThirdPartyFiveHourUsd
+    }
 
     public static func == (lhs: QuotaCalibrationResult, rhs: QuotaCalibrationResult) -> Bool {
         lhs.attributionMode == rhs.attributionMode
@@ -391,6 +434,9 @@ public struct QuotaCalibrationResult: Sendable, Equatable {
             && lhs.confidence == rhs.confidence
             && lhs.weeklyDrop == rhs.weeklyDrop
             && lhs.fiveHourDrop == rhs.fiveHourDrop
+            && lhs.calibrationSpanHours == rhs.calibrationSpanHours
+            && lhs.thirdPartyWeeklyDrop == rhs.thirdPartyWeeklyDrop
+            && lhs.thirdPartyFiveHourDrop == rhs.thirdPartyFiveHourDrop
             && lhs.benchmarks == rhs.benchmarks
     }
 }
