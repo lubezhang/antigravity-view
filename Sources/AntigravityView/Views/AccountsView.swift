@@ -164,11 +164,10 @@ struct AccountsView: View {
                         }
                     }
                 }
-                .frame(maxWidth: DS.pageMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, DS.Space.xl)
                 .padding(.top, 20)
                 .padding(.bottom, activeSelectedInFilter.isEmpty ? DS.Space.xl : 84)
-                .frame(maxWidth: .infinity)
             }
             .background(Color.canvasBackground)
 
@@ -914,9 +913,7 @@ struct AccountEntryView: View {
                     onCopy: onCopyRefreshToken
                 )
             }
-            .frame(minWidth: 210, alignment: .leading)
-
-            Spacer(minLength: 8)
+            .frame(minWidth: 210, idealWidth: 250, maxWidth: 300, alignment: .leading)
 
             let families = account.effectiveQuotaFamilySections
             let geminiFamily = families.first { $0.id == "gemini" }
@@ -931,7 +928,7 @@ struct AccountEntryView: View {
                         Text("无配额数据")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
-                            .frame(width: 404, alignment: .trailing)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 } else {
                     rowFamilyColumn(geminiFamily)
@@ -941,7 +938,7 @@ struct AccountEntryView: View {
                     }
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 320, maxWidth: .infinity, alignment: .leading)
 
             AccountPrimaryActionIconButton(
                 isCurrent: isCurrent,
@@ -992,7 +989,7 @@ struct AccountEntryView: View {
                     .padding(.vertical, 1.5)
                     .background(Capsule().fill(family.accentColor.opacity(0.12)))
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ForEach(Array(family.windows.prefix(2).enumerated()), id: \.offset) { _, w in
                         miniQuota(
                             title: WindowLabel.period(w),
@@ -1001,17 +998,16 @@ struct AccountEntryView: View {
                             resetTime: w.resetTime
                         )
                     }
-                    Spacer(minLength: 0)
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .frame(width: 198, height: 66, alignment: .topLeading)
+            .frame(minWidth: 156, maxWidth: .infinity, minHeight: 66, maxHeight: 66, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surfaceWell))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.7))
             .refreshShimmer(active: isRefreshing, cornerRadius: 9)
         } else {
-            Color.clear.frame(width: 198, height: 66)
+            Color.clear.frame(minWidth: 156, maxWidth: .infinity, minHeight: 66, maxHeight: 66)
         }
     }
 
@@ -1039,7 +1035,7 @@ struct AccountEntryView: View {
                 .foregroundStyle(.tertiary)
             }
         }
-        .frame(width: 84)
+        .frame(minWidth: 66, maxWidth: .infinity, alignment: .leading)
         .help(tooltip)
     }
 

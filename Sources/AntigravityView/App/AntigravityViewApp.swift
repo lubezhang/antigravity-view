@@ -7,6 +7,8 @@ final class AntigravityAppDelegate: NSObject, NSApplicationDelegate {
     var appState: AppState?
     var menuBarController: MenuBarController?
 
+    static let minWindowSize = NSSize(width: 1020, height: 680)
+
     private var sigtermSource: DispatchSourceSignal?
     private var windowObservers: [NSObjectProtocol] = []
     private var didRestoreDevFrame = false
@@ -24,16 +26,18 @@ final class AntigravityAppDelegate: NSObject, NSApplicationDelegate {
         NSWindow.allowsAutomaticWindowTabbing = false
         for win in NSApp.windows {
             win.tabbingMode = .disallowed
+            enforceMinSizeIfMain(win)
         }
         let tabbingObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeMainNotification,
             object: nil,
             queue: .main
-        ) { note in
+        ) { [weak self] note in
             let objAddr = note.object.map { ObjectIdentifier($0 as AnyObject) }
             MainActor.assumeIsolated {
                 if let win = NSApp.windows.first(where: { ObjectIdentifier($0) == objAddr }) {
                     win.tabbingMode = .disallowed
+                    self?.enforceMinSizeIfMain(win)
                 }
             }
         }
@@ -124,12 +128,30 @@ final class AntigravityAppDelegate: NSObject, NSApplicationDelegate {
         window.canBecomeMain && window.level == .normal
     }
 
+    private func enforceMinSizeIfMain(_ window: NSWindow) {
+        guard isMainAppWindow(window) else { return }
+        if window.contentMinSize != Self.minWindowSize {
+            window.contentMinSize = Self.minWindowSize
+        }
+        var frame = window.frame
+        let minFrame = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.minWindowSize)).size
+        if frame.width < minFrame.width || frame.height < minFrame.height {
+            frame.size.width = max(frame.width, minFrame.width)
+            frame.size.height = max(frame.height, minFrame.height)
+            window.setFrame(frame, display: true)
+        }
+    }
+
     private func restoreDevWindowFrameIfNeeded(_ window: NSWindow) {
+        enforceMinSizeIfMain(window)
         guard !didRestoreDevFrame else { return }
         didRestoreDevFrame = true
         if let raw = UserDefaults.standard.string(forKey: "dev.lastMainWindowFrame") {
-            let rect = NSRectFromString(raw)
+            var rect = NSRectFromString(raw)
+            let minFrame = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.minWindowSize)).size
             if rect.width >= 400 && rect.height >= 400 {
+                rect.size.width = max(rect.width, minFrame.width)
+                rect.size.height = max(rect.height, minFrame.height)
                 window.setFrame(rect, display: true)
             }
         }
@@ -161,7 +183,10 @@ struct AntigravityViewApp: App {
     var body: some Scene {
         Window("Antigravity View", id: "main") {
             SidebarShellView(appState: appState)
-            .frame(minWidth: 880, minHeight: 580)
+            .frame(
+                minWidth: AntigravityAppDelegate.minWindowSize.width,
+                minHeight: AntigravityAppDelegate.minWindowSize.height
+            )
             .preferredColorScheme(preferredColorScheme)
             .task {
                 if delegate.appState == nil {
@@ -181,7 +206,8 @@ struct AntigravityViewApp: App {
             }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 780)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1220, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }

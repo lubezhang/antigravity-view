@@ -227,10 +227,9 @@ struct TokenUsageView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 28)
             }
-            .frame(maxWidth: DS.pageMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DS.Space.xl)
             .padding(.top, 18)
-            .frame(maxWidth: .infinity)
         }
         .clipped()
         .background(TokenPalette.canvasBackground)
@@ -1406,7 +1405,7 @@ private struct TokenCallsTableSection: View, Equatable {
                     VStack(spacing: 0) {
                         HStack(spacing: 10) {
                             TokenTablePrimitives.header("时间", width: 92, alignment: .leading)
-                            TokenTablePrimitives.header("会话", width: 155, alignment: .leading)
+                            TokenTablePrimitives.header("会话", width: nil, minWidth: 155, alignment: .leading)
                             TokenTablePrimitives.header("类型", width: 76, alignment: .leading)
                             TokenTablePrimitives.header("模型 / 提供商", width: 165, alignment: .leading)
                             TokenTablePrimitives.header("步数", width: 42, alignment: .trailing)
@@ -1441,7 +1440,7 @@ private struct TokenCallsTableSection: View, Equatable {
                                         .foregroundStyle(Color(nsColor: .systemBlue))
                                         .lineLimit(1)
                                         .truncationMode(.tail)
-                                        .frame(width: 155, alignment: .leading)
+                                        .frame(minWidth: 155, maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
 
@@ -1478,7 +1477,9 @@ private struct TokenCallsTableSection: View, Equatable {
                             Rectangle().fill(TokenPalette.rowDivider).frame(height: 1)
                         }
                     }
-                    .frame(minWidth: 1140, alignment: .leading)
+                    .containerRelativeFrame(.horizontal, alignment: .leading) { len, _ in
+                        max(1140, len)
+                    }
                 }
 
                 TokenTablePrimitives.paginationBar(
@@ -1660,7 +1661,7 @@ private struct TokenDualBreakdownSection: View, Equatable {
                     ScrollView(.horizontal, showsIndicators: true) {
                         VStack(spacing: 0) {
                             HStack(spacing: 10) {
-                                TokenTablePrimitives.header("模型", width: 165, alignment: .leading)
+                                TokenTablePrimitives.header("模型", width: nil, minWidth: 165, alignment: .leading)
                                 TokenTablePrimitives.header("调用", width: 48, alignment: .trailing)
                                 TokenTablePrimitives.header("Input", width: 72, alignment: .trailing)
                                 TokenTablePrimitives.header("Thinking", width: 70, alignment: .trailing)
@@ -1683,7 +1684,7 @@ private struct TokenDualBreakdownSection: View, Equatable {
                                             Text(row.displayName).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
                                             Text(row.providerName).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
                                         }
-                                        .frame(width: 165, alignment: .leading)
+                                        .frame(minWidth: 165, maxWidth: .infinity, alignment: .leading)
 
                                         TokenTablePrimitives.numeric(TokenUsageFormatter.groupedInt(UInt64(row.callCount)), width: 48, secondary: true)
                                         TokenTablePrimitives.numeric(TokenUsageFormatter.compactChinese(row.inputTokens), width: 72)
@@ -1702,7 +1703,9 @@ private struct TokenDualBreakdownSection: View, Equatable {
                                 Rectangle().fill(TokenPalette.rowDivider).frame(height: 1)
                             }
                         }
-                        .frame(minWidth: 625, alignment: .leading)
+                        .containerRelativeFrame(.horizontal, alignment: .leading) { len, _ in
+                            max(625, len)
+                        }
                     }
 
                     if modelTotalPages > 1 {
@@ -1734,7 +1737,7 @@ private struct TokenDualBreakdownSection: View, Equatable {
                     ScrollView(.horizontal, showsIndicators: true) {
                         VStack(spacing: 0) {
                             HStack(spacing: 10) {
-                                TokenTablePrimitives.header("工作区", width: 185, alignment: .leading)
+                                TokenTablePrimitives.header("工作区", width: nil, minWidth: 185, alignment: .leading)
                                 TokenTablePrimitives.header("会话", width: 42, alignment: .trailing)
                                 TokenTablePrimitives.header("调用", width: 48, alignment: .trailing)
                                 TokenTablePrimitives.header("Input", width: 72, alignment: .trailing)
@@ -1762,7 +1765,7 @@ private struct TokenDualBreakdownSection: View, Equatable {
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
                                         }
-                                        .frame(width: 185, alignment: .leading)
+                                        .frame(minWidth: 185, maxWidth: .infinity, alignment: .leading)
 
                                         TokenTablePrimitives.numeric("\(row.conversationCount)", width: 42, secondary: true)
                                         TokenTablePrimitives.numeric(TokenUsageFormatter.groupedInt(UInt64(row.callCount)), width: 48, secondary: true)
@@ -1782,7 +1785,9 @@ private struct TokenDualBreakdownSection: View, Equatable {
                                 Rectangle().fill(TokenPalette.rowDivider).frame(height: 1)
                             }
                         }
-                        .frame(minWidth: 685, alignment: .leading)
+                        .containerRelativeFrame(.horizontal, alignment: .leading) { len, _ in
+                            max(685, len)
+                        }
                     }
 
                     if wsTotalPages > 1 {
@@ -1933,12 +1938,18 @@ private struct TokenConversationsTableSection: View, Equatable {
 @MainActor
 private enum TokenTablePrimitives {
     @ViewBuilder
-    static func header(_ title: String, width: CGFloat?, alignment: Alignment) -> some View {
-        Text(title)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: alignment)
-            .frame(width: width, alignment: alignment)
+    static func header(_ title: String, width: CGFloat?, minWidth: CGFloat? = nil, alignment: Alignment) -> some View {
+        if let width {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: width, alignment: alignment)
+        } else {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: minWidth, maxWidth: .infinity, alignment: alignment)
+        }
     }
 
     static func numeric(_ text: String, width: CGFloat, bold: Bool = false, secondary: Bool = false) -> some View {

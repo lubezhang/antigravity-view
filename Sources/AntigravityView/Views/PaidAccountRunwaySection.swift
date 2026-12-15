@@ -144,7 +144,7 @@ struct PaidAccountRunwaySection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 metricsGrid
-                    .frame(width: 416)
+                    .frame(minWidth: 416, idealWidth: 460, maxWidth: 560)
             }
 
             // Expandable Paid Accounts Breakdown

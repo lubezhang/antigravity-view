@@ -126,19 +126,17 @@ struct PageScaffold<Actions: View, Content: View>: View {
                 Spacer(minLength: DS.Space.m)
                 actions()
             }
-            .frame(maxWidth: DS.pageMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DS.Space.xl)
             .padding(.top, 20)
             .padding(.bottom, DS.Space.m)
-            .frame(maxWidth: .infinity)
 
             if scrolls {
                 ScrollView {
                     content()
-                        .frame(maxWidth: DS.pageMaxWidth, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, DS.Space.xl)
                         .padding(.bottom, DS.Space.xl)
-                        .frame(maxWidth: .infinity)
                 }
             } else {
                 content()
