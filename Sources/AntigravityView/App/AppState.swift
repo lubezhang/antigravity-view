@@ -111,6 +111,8 @@ public final class AppState {
     public var ideClientInfo: InstalledClientInfo?
     public var cliClientInfo: InstalledClientInfo?
     public var tokenSnapshot: TokenUsageSnapshot = TokenUsageSnapshot()
+    var precomputedTokenReport: TokenUsageReport = .empty
+    var precomputedTokenReportScannedAtMs: Int64 = 0
     public var calibrationResult: QuotaCalibrationResult?
     public var forecastResult: ProQuotaForecastResult?
     public var mfaEntries: [MfaVaultEntry] = []
@@ -126,6 +128,7 @@ public final class AppState {
     public var showCommandPalette = false
     public var showSettings = false
     public var addAccountRequested = false
+    public var extractRefreshTokensRequested = false
     public var switchingAccountId: String?
     public var pendingSwitchConfirmationAccount: Account?
 
@@ -345,12 +348,18 @@ public final class AppState {
     public func refreshTokenUsageAndForecast(force: Bool) async {
         let spans = await attributionSampler.currentSpans()
         let snap = await tokenScanner.scan(force: force, attributionSpans: spans)
+        let accountsCopy = self.accounts
         let (cal, forecast) = await tokenScanner.computeCalibrationAndForecast(
-            accounts: accounts,
+            accounts: accountsCopy,
             snapshot: snap,
             attributionSpans: spans
         )
+        let defaultReport = await Task.detached(priority: .userInitiated) {
+            TokenUsageAnalytics.buildReport(snapshot: snap, filter: TokenUsageFilterState())
+        }.value
         self.tokenSnapshot = snap
+        self.precomputedTokenReport = defaultReport
+        self.precomputedTokenReportScannedAtMs = snap.scannedAtMs
         self.calibrationResult = cal
         self.forecastResult = forecast
     }
@@ -657,6 +666,39 @@ public final class AppState {
 
     public func displayEmail(for account: Account) -> String {
         account.email
+    }
+
+    /// Copy a single account's Refresh Token (RT) to the clipboard and show feedback.
+    @discardableResult
+    public func copyRefreshToken(for account: Account) -> Bool {
+        let rt = account.token.refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rt.isEmpty else {
+            showToast("该账号暂无可提取的 Refresh Token (RT)")
+            return false
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(rt, forType: .string)
+        showToast("已复制 \(account.email) 的 RT")
+        return true
+    }
+
+    /// Persist a locally recovered Refresh Token back into the encrypted account store.
+    @discardableResult
+    public func persistRecoveredRefreshToken(accountId: String, refreshToken: String) -> Bool {
+        let cleanRT = refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanRT.isEmpty, var acc = accounts.first(where: { $0.id == accountId }) else {
+            return false
+        }
+        acc.token.refreshToken = cleanRT
+        if acc.pendingOAuth {
+            acc.pendingOAuth = false
+        }
+        guard (try? accountStore.saveAccount(acc)) != nil else {
+            return false
+        }
+        reloadAllData()
+        showToast("已将补提的 RT 写入账号库（\(acc.email)）")
+        return true
     }
 
     public func handleIncomingDeepLink(_ urlString: String) {

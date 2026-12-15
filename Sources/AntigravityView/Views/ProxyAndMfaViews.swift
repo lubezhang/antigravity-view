@@ -4,8 +4,6 @@ import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
-import UniformTypeIdentifiers
-import Vision
 
 struct MfaVaultView: View {
     @Bindable var appState: AppState
@@ -14,8 +12,6 @@ struct MfaVaultView: View {
     @State private var newIssuer = "Antigravity"
     @State private var newSecret = ""
     @State private var qrExportEntry: MfaVaultEntry?
-    @State private var checkpoints: [MfaCheckpointMeta] = []
-    @State private var showCheckpoints = false
     @State private var tickDate = Date()
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -25,13 +21,7 @@ struct MfaVaultView: View {
     }
 
     var body: some View {
-        PageScaffold(title: "2FA 保险库", subtitle: "AES-256-GCM 本地加密 · Apple Vision 扫码导入 · CoreImage 二维码导出") {
-            PillButton(title: "扫码导入", icon: "qrcode.viewfinder", prominent: false) { importQRFromFile() }
-            PillButton(title: "检查点", icon: "clock.arrow.circlepath", prominent: false) {
-                checkpoints = appState.mfaStore.listCheckpoints()
-                showCheckpoints = true
-            }
-        } content: {
+        PageScaffold(title: "2FA 保险库", subtitle: "AES-256-GCM 本地加密 · CoreImage 二维码导出") {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 FormCard(title: "添加条目", icon: "plus.circle") {
                     HStack(spacing: 8) {
@@ -58,7 +48,7 @@ struct MfaVaultView: View {
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
 
                 if filteredEntries.isEmpty {
-                    EmptyStateView(icon: "key.fill", title: "保险库为空", message: "粘贴密钥、otpauth 链接或扫描二维码来添加第一个条目。").card()
+                    EmptyStateView(icon: "key.fill", title: "保险库为空", message: "粘贴 Base32 密钥或 otpauth:// 链接来添加第一个条目。").card()
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 440), spacing: DS.Space.m)], spacing: DS.Space.m) {
                         ForEach(filteredEntries) { entry in mfaCard(entry) }
@@ -76,37 +66,6 @@ struct MfaVaultView: View {
                 Button("关闭") { qrExportEntry = nil }
             }
             .padding(24)
-        }
-        .sheet(isPresented: $showCheckpoints) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("2FA 保险库恢复检查点").font(.headline)
-                    Spacer()
-                    Button("创建检查点") {
-                        _ = try? appState.mfaStore.createCheckpoint(note: "手动创建")
-                        checkpoints = appState.mfaStore.listCheckpoints()
-                    }.buttonStyle(.borderedProminent)
-                }
-                List(checkpoints) { cp in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text("条目数：\(cp.entryCount) · SHA-256: \(cp.sha256.prefix(12))...").font(.callout)
-                            Text(Date(timeIntervalSince1970: Double(cp.createdAt)), style: .date).font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("校验并还原") {
-                            if let cnt = try? appState.mfaStore.restoreCheckpoint(id: cp.id) {
-                                appState.reloadAllData()
-                                appState.showToast("已校验并还原 \(cnt) 条 2FA 记录")
-                                showCheckpoints = false
-                            }
-                        }
-                    }
-                }
-                HStack { Spacer(); Button("关闭") { showCheckpoints = false } }
-            }
-            .padding(20)
-            .frame(width: 500, height: 360)
         }
     }
 
@@ -156,27 +115,6 @@ struct MfaVaultView: View {
     private func formatCode(_ code: String) -> String {
         guard code.count == 6 else { return code }
         return code.prefix(3) + " " + code.suffix(3)
-    }
-
-    private func importQRFromFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .image]
-        if panel.runModal() == .OK, let url = panel.url,
-           let nsImg = NSImage(contentsOf: url),
-           let cgImg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            let req = VNDetectBarcodesRequest()
-            let handler = VNImageRequestHandler(cgImage: cgImg)
-            try? handler.perform([req])
-            var count = 0
-            for obs in (req.results ?? []) {
-                if let payload = obs.payloadStringValue, let entry = TotpGenerator.parseOtpauthURI(payload) {
-                    try? appState.mfaStore.upsert(entry)
-                    count += 1
-                }
-            }
-            appState.reloadAllData()
-            appState.showToast(count > 0 ? "已扫码导入 \(count) 条 2FA 记录" : "未在图片中识别到有效 otpauth:// 二维码")
-        }
     }
 
     private func generateQRImage(from text: String) -> NSImage? {

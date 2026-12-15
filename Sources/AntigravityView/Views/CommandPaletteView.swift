@@ -67,6 +67,10 @@ struct CommandPaletteView: View {
         items.append(PaletteItem(id: "act-add", icon: "plus.circle.fill", iconTint: .blue, title: "添加账号…", trailing: "⌘N",
                                  group: "操作", keywords: "add oauth import 添加 导入",
                                  run: { appState.selectedSection = .accounts; appState.addAccountRequested = true }))
+        items.append(PaletteItem(id: "act-extract-rt", icon: "key.horizontal.fill", iconTint: .purple, title: "提取全部账号 Refresh Token (RT)…",
+                                 subtitle: "查看、复制或导出每个账号的 RT",
+                                 group: "操作", keywords: "rt refresh token extract copy export 提取 刷新令牌",
+                                 run: { appState.selectedSection = .accounts; appState.extractRefreshTokensRequested = true }))
         items.append(PaletteItem(id: "act-autoswitch", icon: "arrow.triangle.2.circlepath",
                                  title: appState.config.autoSwitch.enabled ? "关闭自动切号" : "开启自动切号",
                                  group: "操作", keywords: "auto switch 自动切号",

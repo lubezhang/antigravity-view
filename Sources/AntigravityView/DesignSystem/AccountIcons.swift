@@ -102,7 +102,7 @@ enum AccountActionKind {
     var tooltip: String {
         switch self {
         case .refresh: return "刷新配额"
-        case .vault: return "备注 / 2FA / 取件码"
+        case .vault: return "备注 / 2FA / 凭据"
         case .copyEmail: return "复制邮箱"
         case .delete: return "移入回收站"
         case .error: return "错误与诊断详情"

@@ -98,14 +98,104 @@ public struct TurnUsageRecord: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
+public enum ConversationSessionType: String, Codable, Sendable, Equatable, CaseIterable, Identifiable {
+    case main = "main"
+    case subagent = "subagent"
+    case other = "other"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .main: return "主会话"
+        case .subagent: return "Subagent"
+        case .other: return "其他"
+        }
+    }
+
+    public var callSourceLabel: String {
+        switch self {
+        case .main: return "主会话调用"
+        case .subagent: return "子代理调用"
+        case .other: return "其他调用"
+        }
+    }
+}
+
+public struct TokenCallRecord: Codable, Identifiable, Sendable, Equatable {
+    public var id: String
+    public var conversationId: String
+    public var conversationTitle: String
+    public var sessionType: ConversationSessionType
+    public var sourceKind: String
+    public var workspaceName: String
+    public var workspacePath: String
+    public var stepIndex: Int
+    public var timestampMs: Int64
+    public var modelId: String
+    public var exact: TokenTotals
+    public var estimatedOutputTokens: UInt64
+    public var costUsd: Double
+    public var cacheSavingsUsd: Double
+    public var ttftSeconds: Double?
+
+    public var cacheTokens: UInt64 {
+        exact.cacheReadTokens &+ exact.cacheWriteTokens
+    }
+
+    public var cacheHitRate: Double {
+        let denom = exact.inputTokens &+ exact.cacheReadTokens
+        guard denom > 0 else { return 0 }
+        return Double(exact.cacheReadTokens) / Double(denom)
+    }
+
+    public init(
+        id: String? = nil,
+        conversationId: String,
+        conversationTitle: String,
+        sessionType: ConversationSessionType = .main,
+        sourceKind: String = "desktop",
+        workspaceName: String = "",
+        workspacePath: String = "",
+        stepIndex: Int,
+        timestampMs: Int64,
+        modelId: String,
+        exact: TokenTotals = TokenTotals(),
+        estimatedOutputTokens: UInt64 = 0,
+        costUsd: Double = 0,
+        cacheSavingsUsd: Double = 0,
+        ttftSeconds: Double? = nil
+    ) {
+        self.id = id ?? "\(conversationId)-\(stepIndex)-\(timestampMs)"
+        self.conversationId = conversationId
+        self.conversationTitle = conversationTitle
+        self.sessionType = sessionType
+        self.sourceKind = sourceKind
+        self.workspaceName = workspaceName
+        self.workspacePath = workspacePath
+        self.stepIndex = stepIndex
+        self.timestampMs = timestampMs
+        self.modelId = modelId
+        self.exact = exact
+        self.estimatedOutputTokens = estimatedOutputTokens
+        self.costUsd = costUsd
+        self.cacheSavingsUsd = cacheSavingsUsd
+        self.ttftSeconds = ttftSeconds
+    }
+}
+
 public struct ConversationUsageSummary: Codable, Identifiable, Sendable, Equatable {
     public var id: String
     public var title: String
     public var sourceKind: String // "desktop" | "cli"
     public var workspaceUri: String?
+    public var workspaceName: String
+    public var workspacePath: String
     public var parentConversationId: String?
     public var isSwarmWorker: Bool
+    public var sessionType: ConversationSessionType
     public var stepCount: Int
+    public var callCount: Int
     public var createdAtMs: Int64
     public var lastModifiedMs: Int64
     public var exact: TokenTotals
@@ -121,9 +211,13 @@ public struct ConversationUsageSummary: Codable, Identifiable, Sendable, Equatab
         title: String,
         sourceKind: String = "desktop",
         workspaceUri: String? = nil,
+        workspaceName: String = "",
+        workspacePath: String = "",
         parentConversationId: String? = nil,
         isSwarmWorker: Bool = false,
+        sessionType: ConversationSessionType = .main,
         stepCount: Int = 0,
+        callCount: Int = 0,
         createdAtMs: Int64 = 0,
         lastModifiedMs: Int64 = 0,
         exact: TokenTotals = TokenTotals(),
@@ -138,9 +232,13 @@ public struct ConversationUsageSummary: Codable, Identifiable, Sendable, Equatab
         self.title = title
         self.sourceKind = sourceKind
         self.workspaceUri = workspaceUri
+        self.workspaceName = workspaceName
+        self.workspacePath = workspacePath
         self.parentConversationId = parentConversationId
         self.isSwarmWorker = isSwarmWorker
+        self.sessionType = sessionType
         self.stepCount = stepCount
+        self.callCount = callCount
         self.createdAtMs = createdAtMs
         self.lastModifiedMs = lastModifiedMs
         self.exact = exact
@@ -196,7 +294,10 @@ public struct ConversationAuditDetail: Sendable, Equatable {
 
 public struct TokenUsageSnapshot: Sendable, Equatable {
     public var scannedAtMs: Int64
+    public var scanDurationMs: Int
+    public var scannedRoots: [String]
     public var conversations: [ConversationUsageSummary]
+    public var calls: [TokenCallRecord]
     public var byModel: [ModelUsageBreakdown]
     public var exactTotals: TokenTotals
     public var estimatedOutputTokens: UInt64
@@ -205,7 +306,10 @@ public struct TokenUsageSnapshot: Sendable, Equatable {
 
     public init(
         scannedAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        scanDurationMs: Int = 0,
+        scannedRoots: [String] = [],
         conversations: [ConversationUsageSummary] = [],
+        calls: [TokenCallRecord] = [],
         byModel: [ModelUsageBreakdown] = [],
         exactTotals: TokenTotals = TokenTotals(),
         estimatedOutputTokens: UInt64 = 0,
@@ -213,7 +317,10 @@ public struct TokenUsageSnapshot: Sendable, Equatable {
         totalCacheSavingsUsd: Double = 0
     ) {
         self.scannedAtMs = scannedAtMs
+        self.scanDurationMs = scanDurationMs
+        self.scannedRoots = scannedRoots
         self.conversations = conversations
+        self.calls = calls
         self.byModel = byModel
         self.exactTotals = exactTotals
         self.estimatedOutputTokens = estimatedOutputTokens

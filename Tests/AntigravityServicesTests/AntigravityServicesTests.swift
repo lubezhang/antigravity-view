@@ -541,4 +541,119 @@ struct AntigravityServicesPhase1Tests {
         #expect(afterDel.count == 1)
         #expect(afterDel[0].id == "rep-2")
     }
+
+    @Test("RefreshTokenExtractor masking, local fallback matching, and export formats")
+    func testRefreshTokenExtractor() throws {
+        // 1. Masking edge cases
+        #expect(RefreshTokenExtractor.mask("") == "")
+        #expect(RefreshTokenExtractor.mask("abc") == "••••")
+        #expect(RefreshTokenExtractor.mask("12345678") == "12••••")
+        #expect(RefreshTokenExtractor.mask("1//0g1234567890") == "1//0••••7890")
+        #expect(RefreshTokenExtractor.mask("1//0gABCDEFGHIJKLMNOPQRSTUV") == "1//0gABCDE••••••QRSTUV")
+
+        // 2. JWT id_token email decoding
+        let jwtPayload = Data(#"{"sub":"123","email":"Recover@Example.com"}"#.utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let fakeJwt = "eyJhbGciOiJub25lIn0.\(jwtPayload).sig"
+        #expect(RefreshTokenExtractor.extractEmailFromIdToken(fakeJwt) == "recover@example.com")
+
+        // 3. Extract from account store + local fallback file with strict email match
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("agv-rt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let fallbackURL = tmpDir.appendingPathComponent("jetski-standalone-oauth-token")
+        let fallbackJSON = """
+        {
+          "token": {
+            "access_token": "ya29.test",
+            "token_type": "Bearer",
+            "refresh_token": "1//0gRECOVERED_TOKEN_XYZ999",
+            "expiry": "2030-01-01T00:00:00.000000Z"
+          },
+          "auth_method": "consumer",
+          "id_token": "\(fakeJwt)"
+        }
+        """
+        try Data(fallbackJSON.utf8).write(to: fallbackURL)
+
+        let accWithRT = Account(
+            id: "acc-1",
+            email: "alice@example.com",
+            name: "Alice",
+            token: TokenData(refreshToken: "1//0gALICE_STORED_TOKEN_111111")
+        )
+        let accRecoverable = Account(
+            id: "acc-2",
+            email: "recover@example.com",
+            token: TokenData(refreshToken: "")
+        )
+        let accUnmatchedMissing = Account(
+            id: "acc-3",
+            email: "other@example.com",
+            token: TokenData(refreshToken: "")
+        )
+
+        let extracted = RefreshTokenExtractor.extractAll(
+            accounts: [accWithRT, accRecoverable, accUnmatchedMissing],
+            currentAccountId: "acc-3",
+            includeLocalFallback: true,
+            includeKeychain: false,
+            standaloneFallbackURL: fallbackURL,
+            cliTokenFileURL: tmpDir.appendingPathComponent("missing-cli-token"),
+            ideStateDbURL: tmpDir.appendingPathComponent("missing-state.vscdb")
+        )
+
+        #expect(extracted.count == 3)
+        #expect(extracted[0].source == .accountStore)
+        #expect(extracted[0].refreshToken == "1//0gALICE_STORED_TOKEN_111111")
+        #expect(extracted[1].source == .localStandaloneFallback)
+        #expect(extracted[1].refreshToken == "1//0gRECOVERED_TOKEN_XYZ999")
+        #expect(extracted[1].isRecoveredFromLocalFallback == true)
+        // acc-3 is currentAccount, but fallback has email recover@example.com, so it MUST NOT bleed into acc-3!
+        #expect(extracted[2].source == .missing)
+        #expect(extracted[2].hasToken == false)
+
+        // 4. Export formats
+        let emailAndToken = RefreshTokenExtractor.formatExport(extracted, format: .emailAndToken)
+        #expect(emailAndToken == "alice@example.com----1//0gALICE_STORED_TOKEN_111111\nrecover@example.com----1//0gRECOVERED_TOKEN_XYZ999")
+
+        let tokenOnly = RefreshTokenExtractor.formatExport(extracted, format: .tokenOnly)
+        #expect(tokenOnly == "1//0gALICE_STORED_TOKEN_111111\n1//0gRECOVERED_TOKEN_XYZ999")
+
+        let jsonText = RefreshTokenExtractor.formatExport(extracted, format: .json)
+        let parsed = try JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [[String: Any]]
+        #expect(parsed?.count == 2)
+        #expect(parsed?.first?["email"] as? String == "alice@example.com")
+        #expect(parsed?.first?["refresh_token"] as? String == "1//0gALICE_STORED_TOKEN_111111")
+    }
+
+    @Test("TokenUsageScanner workspace URI parser, model display names, and cache hit rate")
+    func testTokenUsageHelpers() {
+        let ws1 = TokenUsageScanner.parseWorkspaceInfo(from: #"["file:///Users/zhangqh/develop/project/antigravity-view"]"#)
+        #expect(ws1.name == "antigravity-view")
+        #expect(ws1.path == "/Users/zhangqh/develop/project/antigravity-view")
+
+        let wsEmpty = TokenUsageScanner.parseWorkspaceInfo(from: nil)
+        #expect(wsEmpty.name == "未关联工作区")
+        #expect(wsEmpty.path == "")
+
+        #expect(TokenPricing.displayName(for: "gemini-4-neon") == "Gemini 4 Neon")
+        #expect(TokenPricing.displayName(for: "gemini-4-hydrogen-high") == "Gemini 4 Hydrogen (High)")
+        #expect(TokenPricing.providerName(for: "gemini-4-neon") == "Google / Gemini")
+        #expect(TokenPricing.providerName(for: "claude-sonnet-4-6") == "Anthropic / Claude")
+
+        let call = TokenCallRecord(
+            conversationId: "c1",
+            conversationTitle: "Test",
+            stepIndex: 1,
+            timestampMs: 1_700_000_000_000,
+            modelId: "gemini-4-neon",
+            exact: TokenTotals(inputTokens: 5_000, outputTokens: 1_000, thinkingTokens: 200, cacheReadTokens: 195_000, cacheWriteTokens: 0)
+        )
+        #expect(abs(call.cacheHitRate - 0.975) < 0.0001)
+    }
 }

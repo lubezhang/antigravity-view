@@ -122,6 +122,74 @@ public enum TokenPricing {
         return 256_000
     }
 
+    public static func providerName(for modelId: String) -> String {
+        let m = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if m.isEmpty || m == "unknown" { return "Unknown" }
+        if m.contains("gemini") || m.contains("neon") || m.contains("hydrogen") || m.contains("carbon") || m.contains("argon") {
+            return "Google / Gemini"
+        }
+        if m.contains("claude") {
+            return "Anthropic / Claude"
+        }
+        if m.contains("gpt") || m.contains("o1") || m.contains("o3") {
+            return "OpenAI"
+        }
+        return "Other"
+    }
+
+    public static func displayName(for modelId: String) -> String {
+        let clean = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return "Unknown" }
+        let m = clean.lowercased()
+        if m == "unknown" { return "Unknown" }
+
+        let exactMap: [String: String] = [
+            "gemini-4-neon": "Gemini 4 Neon",
+            "gemini-4-carbon": "Gemini 4 Carbon",
+            "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+            "gemini-4-hydrogen-medium": "Gemini 4 Hydrogen (Medium)",
+            "gemini-4-hydrogen-high": "Gemini 4 Hydrogen (High)",
+            "gemini-4-hydrogen-xhigh": "Gemini 4 Hydrogen (XHigh)",
+            "gemini-3.8-flash": "Gemini 3.8 Flash",
+            "gemini-3.1-pro-low": "Gemini 3.1 Pro (Low)",
+            "gemini-3.1-pro-high": "Gemini 3.1 Pro (High)",
+            "gemini-3-pro-low": "Gemini 3 Pro (Low)",
+            "gemini-3-pro-high": "Gemini 3 Pro (High)",
+            "gemini-3-flash": "Gemini 3 Flash",
+            "claude-sonnet-4-5": "Claude Sonnet 4.5",
+            "claude-sonnet-4-6": "Claude Sonnet 4.6",
+            "claude-opus-4-5-thinking": "Claude Opus 4.5 (Thinking)",
+            "claude-opus-4-6": "Claude Opus 4.6",
+            "gpt-oss-120b-medium": "GPT-OSS 120B (Medium)"
+        ]
+        if let hit = exactMap[m] { return hit }
+
+        // Generic readable formatting: replace separators and capitalize segments
+        let tokens = m.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
+        var out: [String] = []
+        var suffix: String?
+        for (idx, tok) in tokens.enumerated() {
+            if idx == tokens.count - 1 && ["high", "medium", "low", "xhigh", "thinking"].contains(tok) {
+                suffix = tok == "xhigh" ? "XHigh" : tok.capitalized
+            } else if tok == "gpt" {
+                out.append("GPT")
+            } else if tok == "oss" {
+                out.append("OSS")
+            } else if tok == "pro" {
+                out.append("Pro")
+            } else if tok.first?.isNumber == true {
+                out.append(tok.uppercased())
+            } else {
+                out.append(tok.capitalized)
+            }
+        }
+        let base = out.joined(separator: " ")
+        if let suffix, !base.isEmpty {
+            return "\(base) (\(suffix))"
+        }
+        return base.isEmpty ? clean : base
+    }
+
     public static func resolveModelId(
         friendlyModel: String?,
         responseModel: String?,

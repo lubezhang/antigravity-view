@@ -27,6 +27,7 @@ struct SidebarShellView: View {
             ZStack(alignment: .bottom) {
                 detailContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     .background(Color.canvasBackground)
                     .id(appState.selectedSection)
                     .transition(.opacity)
@@ -40,6 +41,7 @@ struct SidebarShellView: View {
             .animation(.easeOut(duration: 0.16), value: appState.selectedSection)
             .animation(.spring(duration: 0.35), value: appState.toastMessage)
             .toolbar { toolbarContent }
+            .toolbarBackground(.visible, for: .windowToolbar)
 
             if appState.showCommandPalette {
                 Color.black.opacity(0.28)

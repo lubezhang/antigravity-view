@@ -32,6 +32,8 @@ struct AccountsView: View {
     @State private var selectedIds: Set<String> = []
 
     @State private var showAddModal = false
+    @State private var showExtractRTSheet = false
+    @State private var extractRTTargetIds: Set<String>? = nil
     @State private var showRecycleBin = false
     @State private var showSwitchHistory = false
     @State private var switchTargetAccount: Account?
@@ -181,10 +183,25 @@ struct AccountsView: View {
         .onChange(of: appState.addAccountRequested) { _, v in
             if v { showAddModal = true; appState.addAccountRequested = false }
         }
+        .onChange(of: appState.extractRefreshTokensRequested) { _, v in
+            if v {
+                extractRTTargetIds = nil
+                showExtractRTSheet = true
+                appState.extractRefreshTokensRequested = false
+            }
+        }
         .onAppear {
             if appState.addAccountRequested { showAddModal = true; appState.addAccountRequested = false }
+            if appState.extractRefreshTokensRequested {
+                extractRTTargetIds = nil
+                showExtractRTSheet = true
+                appState.extractRefreshTokensRequested = false
+            }
         }
         .sheet(isPresented: $showAddModal) { AddAccountSheetView(appState: appState) }
+        .sheet(isPresented: $showExtractRTSheet) {
+            RefreshTokenExtractorSheetView(appState: appState, targetAccountIds: extractRTTargetIds)
+        }
         .sheet(isPresented: $showRecycleBin) { RecycleBinSheetView(appState: appState) }
         .sheet(isPresented: $showSwitchHistory) { SwitchHistorySheetView(appState: appState) }
         .sheet(item: $switchTargetAccount) { acc in LaunchSwitchSheetView(appState: appState, account: acc) }
@@ -381,6 +398,10 @@ struct AccountsView: View {
             Button("取消选择") { selectedIds.removeAll() }.buttonStyle(.link)
             Divider().frame(height: 16)
             Toggle("含敏感备注", isOn: $showExportSensitive).toggleStyle(.checkbox).font(.caption)
+            OutlineActionButton(title: "提取 RT", icon: "key.horizontal", compact: true) {
+                extractRTTargetIds = Set(activeSelectedInFilter.map(\.id))
+                showExtractRTSheet = true
+            }
             OutlineActionButton(title: "导出", icon: "square.and.arrow.up", compact: true) { exportSelectedAccounts() }
             PillButton(title: "移入回收站", icon: "trash", prominent: false, tint: .red) {
                 let ids = activeSelectedInFilter.map(\.id)
@@ -458,6 +479,9 @@ struct AccountsView: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(acc.email, forType: .string)
                 appState.showToast("已复制邮箱 \(acc.email)")
+            },
+            onCopyRefreshToken: {
+                appState.copyRefreshToken(for: acc)
             },
             onCopyValidation: { url in
                 NSPasteboard.general.clearContents()
@@ -553,6 +577,7 @@ struct AccountEntryView: View {
     let onNotes: () -> Void
     let onError: () -> Void
     let onCopyEmail: () -> Void
+    let onCopyRefreshToken: () -> Void
     let onCopyValidation: (String) -> Void
     let onDelete: () -> Void
 
@@ -560,12 +585,15 @@ struct AccountEntryView: View {
 
     private var q: QuotaData? { account.quota.map(QuotaProjection.effectiveNow) }
     private var tier: NormalizedTier { TierNormalizer.normalize(q?.subscriptionTier) }
+    private var hasRefreshToken: Bool {
+        !account.token.refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var hasError: Bool { account.quotaError != nil || account.agyQuotaCheck?.error != nil }
     private var hasVaultMeta: Bool {
         !(account.notes ?? "").isEmpty
             || !(account.twoFactorSecret ?? "").isEmpty
-            || !(account.mailUrl ?? "").isEmpty
-            || !(account.accountPassword ?? "").isEmpty
+            || !(account.phoneNumber ?? "").isEmpty
     }
 
     var body: some View {
@@ -609,8 +637,9 @@ struct AccountEntryView: View {
             }
             Button("刷新配额") { onRefresh() }
             Divider()
-            Button("备注 / 2FA / 取件码") { onNotes() }
+            Button("备注 / 2FA / 凭据") { onNotes() }
             Button("复制邮箱") { onCopyEmail() }
+            Button("复制 Refresh Token (RT)") { onCopyRefreshToken() }.disabled(!hasRefreshToken)
             if hasError { Button("错误与诊断详情") { onError() } }
             Divider()
             Button("移入回收站", role: .destructive) { onDelete() }
@@ -686,6 +715,14 @@ struct AccountEntryView: View {
 
             // Section 2: Recessed 2x2 Quota Well
             quotaWellSection
+
+            // Section 2.5: Refresh Token (RT) Strip
+            AccountRefreshTokenStrip(
+                refreshToken: account.token.refreshToken,
+                pendingOAuth: account.pendingOAuth,
+                compact: false,
+                onCopy: onCopyRefreshToken
+            )
 
             if let note = account.notes, !note.isEmpty {
                 Text(note)
@@ -864,8 +901,14 @@ struct AccountEntryView: View {
                 }
                 .animation(.easeInOut(duration: 0.18), value: isRefreshing)
                 statusBadges
+                AccountRefreshTokenStrip(
+                    refreshToken: account.token.refreshToken,
+                    pendingOAuth: account.pendingOAuth,
+                    compact: true,
+                    onCopy: onCopyRefreshToken
+                )
             }
-            .frame(minWidth: 180, alignment: .leading)
+            .frame(minWidth: 210, alignment: .leading)
 
             Spacer(minLength: 8)
 
@@ -1003,6 +1046,29 @@ struct AccountEntryView: View {
             Text(displayEmail).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                 .frame(minWidth: 190, maxWidth: 230, alignment: .leading)
             Text(tier.label).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
+            Button {
+                if hasRefreshToken { onCopyRefreshToken() }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "key.horizontal.fill")
+                        .font(.system(size: 8.5))
+                    Text(hasRefreshToken ? RefreshTokenExtractor.mask(account.token.refreshToken) : "无 RT")
+                        .font(.system(size: 10, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(hasRefreshToken ? Color(nsColor: .systemPurple) : Color.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill((hasRefreshToken ? Color(nsColor: .systemPurple) : Color.secondary).opacity(0.09))
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!hasRefreshToken)
+            .frame(maxWidth: 155, alignment: .leading)
+            .help(hasRefreshToken ? "点击复制 RT：\(RefreshTokenExtractor.mask(account.token.refreshToken))" : "该账号暂无 RT")
             HStack(spacing: 8) {
                 ForEach(account.effectiveQuotaFamilySections) { family in
                     HStack(spacing: 6) {
@@ -1214,10 +1280,6 @@ struct AddAccountSheetView: View {
     @State private var oauthStatus = ""
     @State private var isWaitingOAuth = false
     @State private var batchInput = ""
-    @State private var draftEmail = ""
-    @State private var draftPassword = ""
-    @State private var draftTotp = ""
-    @State private var draftMailUrl = ""
     @State private var importMessage = ""
 
     var body: some View {
@@ -1265,30 +1327,6 @@ struct AddAccountSheetView: View {
                                     await MainActor.run { oauthStatus = "提交失败：\(error.localizedDescription)" }
                                 }
                             }
-                        }
-                    }
-                    Divider()
-                    Text("或预创建待授权草稿卡片（完成 OAuth 自动转正）").font(.caption.bold())
-                    HStack {
-                        TextField("邮箱", text: $draftEmail).textFieldStyle(.roundedBorder)
-                        TextField("2FA 密钥", text: $draftTotp).textFieldStyle(.roundedBorder)
-                    }
-                    HStack {
-                        TextField("登录密码", text: $draftPassword).textFieldStyle(.roundedBorder)
-                        TextField("取件 URL", text: $draftMailUrl).textFieldStyle(.roundedBorder)
-                        Button("保存草稿") {
-                            guard draftEmail.contains("@") else { return }
-                            let draft = Account(
-                                email: draftEmail,
-                                twoFactorSecret: draftTotp.isEmpty ? nil : draftTotp,
-                                accountPassword: draftPassword.isEmpty ? nil : draftPassword,
-                                mailUrl: draftMailUrl.isEmpty ? nil : draftMailUrl,
-                                pendingOAuth: true
-                            )
-                            _ = try? appState.accountStore.upsertAccount(draft, clearErrorsOnAuthUpdate: false)
-                            appState.reloadAllData()
-                            appState.showToast("已创建待授权草稿卡：\(draftEmail)")
-                            dismiss()
                         }
                     }
                 }
@@ -1451,12 +1489,9 @@ struct AccountNotesAnd2FASheetView: View {
     @State private var notes: String
     @State private var tagsText: String
     @State private var twoFactorSecret: String
-    @State private var password: String
     @State private var phone: String
-    @State private var auxEmail: String
-    @State private var mailUrl: String
-    @State private var otpResult: MailPickupOtpResult?
-    @State private var fetchingOtp = false
+    @State private var revealRT = false
+    @State private var copiedRT = false
 
     init(appState: AppState, account: Account) {
         self.appState = appState
@@ -1464,15 +1499,42 @@ struct AccountNotesAnd2FASheetView: View {
         _notes = State(initialValue: account.notes ?? "")
         _tagsText = State(initialValue: account.tags.joined(separator: ", "))
         _twoFactorSecret = State(initialValue: account.twoFactorSecret ?? "")
-        _password = State(initialValue: account.accountPassword ?? "")
         _phone = State(initialValue: account.phoneNumber ?? "")
-        _auxEmail = State(initialValue: account.auxEmail ?? "")
-        _mailUrl = State(initialValue: account.mailUrl ?? "")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("账号备注与加密凭据 — \(account.email)").font(.headline)
+            let cleanRT = account.token.refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Label("Refresh Token (RT)", systemImage: "key.horizontal.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: .systemPurple))
+                    Spacer()
+                    if !cleanRT.isEmpty {
+                        Button(revealRT ? "隐藏明文" : "显示明文") {
+                            revealRT.toggle()
+                        }
+                        .controlSize(.small)
+                        Button(copiedRT ? "已复制" : "复制 RT") {
+                            appState.copyRefreshToken(for: account)
+                            copiedRT = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copiedRT = false }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Text(cleanRT.isEmpty ? "该账号暂无 Refresh Token" : (revealRT ? cleanRT : RefreshTokenExtractor.mask(cleanRT)))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(cleanRT.isEmpty ? .secondary : .primary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.surfaceWell))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.7))
+            }
             Form {
                 TextField("标签（逗号分隔，最多 10 个）", text: $tagsText)
                 TextField("自由备注（上限 200 字）", text: $notes)
@@ -1487,23 +1549,7 @@ struct AccountNotesAnd2FASheetView: View {
                         }.controlSize(.small)
                     }
                 }
-                TextField("登录密码", text: $password)
                 TextField("绑定手机号", text: $phone)
-                TextField("辅助邮箱", text: $auxEmail)
-                HStack {
-                    TextField("邮件取件 URL", text: $mailUrl)
-                    Button(fetchingOtp ? "抓取中..." : "抓取验证码") {
-                        fetchingOtp = true
-                        Task {
-                            let res = try? await appState.mailOtpService.fetchOtp(accountId: account.id, urlString: mailUrl)
-                            await MainActor.run { fetchingOtp = false; otpResult = res }
-                        }
-                    }.disabled(fetchingOtp || mailUrl.isEmpty)
-                }
-                if let res = otpResult {
-                    Text("取件验证码：\(res.code ?? "未检测到 6 位码") [\(res.changeStatus.rawValue)] — \(res.contextSnippet)")
-                        .font(.caption).foregroundStyle(.blue)
-                }
             }
             HStack {
                 Button("取消") { dismiss() }
@@ -1513,10 +1559,7 @@ struct AccountNotesAnd2FASheetView: View {
                     updated.notes = notes.isEmpty ? nil : String(notes.prefix(200))
                     updated.tags = Account.normalizeTags(tagsText.split(separator: ",").map(String.init))
                     updated.twoFactorSecret = twoFactorSecret.isEmpty ? nil : twoFactorSecret
-                    updated.accountPassword = password.isEmpty ? nil : password
                     updated.phoneNumber = phone.isEmpty ? nil : phone
-                    updated.auxEmail = auxEmail.isEmpty ? nil : auxEmail
-                    updated.mailUrl = mailUrl.isEmpty ? nil : mailUrl
                     _ = try? appState.accountStore.saveAccount(updated)
                     if !twoFactorSecret.isEmpty {
                         try? appState.mfaStore.upsert(MfaVaultEntry(label: account.email, issuer: "Antigravity", accountEmail: account.email, secret: twoFactorSecret))

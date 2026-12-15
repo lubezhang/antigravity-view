@@ -17,6 +17,7 @@ public actor TokenUsageScanner {
         let fingerprint: FileFingerprint
         let summary: ConversationUsageSummary
         let modelBreakdowns: [String: ModelUsageBreakdown]
+        let calls: [TokenCallRecord]
     }
 
     private let configStore: ConfigStore
@@ -73,8 +74,9 @@ public actor TokenUsageScanner {
     }
 
     private func performScan(attributionSpans: [AttributionSpan]) -> TokenUsageSnapshot {
+        let startedAt = Date()
         let roots = scanRoots()
-        var bestByConvId: [String: (summary: ConversationUsageSummary, breakdowns: [String: ModelUsageBreakdown])] = [:]
+        var bestByConvId: [String: (summary: ConversationUsageSummary, breakdowns: [String: ModelUsageBreakdown], calls: [TokenCallRecord])] = [:]
 
         for (rootURL, sourceKind) in roots {
             let summariesMeta = loadConversationSummariesIndex(rootURL: rootURL)
@@ -98,10 +100,12 @@ public actor TokenUsageScanner {
 
                 let summary: ConversationUsageSummary
                 let breakdowns: [String: ModelUsageBreakdown]
+                let calls: [TokenCallRecord]
 
                 if let hit = cacheByKey[cacheKey], hit.fingerprint == fp {
                     summary = hit.summary
                     breakdowns = hit.modelBreakdowns
+                    calls = hit.calls
                 } else {
                     let parsed = scanSingleConversation(
                         convId: convId,
@@ -113,36 +117,45 @@ public actor TokenUsageScanner {
                         annotationMeta: annotationsMeta[convId],
                         attributionSpans: attributionSpans
                     )
-                    cacheByKey[cacheKey] = CachedConversation(fingerprint: fp, summary: parsed.summary, modelBreakdowns: parsed.breakdowns)
+                    cacheByKey[cacheKey] = CachedConversation(
+                        fingerprint: fp,
+                        summary: parsed.summary,
+                        modelBreakdowns: parsed.breakdowns,
+                        calls: parsed.calls
+                    )
                     summary = parsed.summary
                     breakdowns = parsed.breakdowns
+                    calls = parsed.calls
                 }
 
                 // Prefer richer evidence when same conversation exists in Desktop and CLI
                 if let existing = bestByConvId[convId] {
-                    if summary.exact.totalTokens > existing.summary.exact.totalTokens {
-                        bestByConvId[convId] = (summary, breakdowns)
+                    if summary.exact.totalTokens > existing.summary.exact.totalTokens
+                        || (summary.exact.totalTokens == existing.summary.exact.totalTokens && calls.count > existing.calls.count) {
+                        bestByConvId[convId] = (summary, breakdowns, calls)
                     }
                 } else {
-                    bestByConvId[convId] = (summary, breakdowns)
+                    bestByConvId[convId] = (summary, breakdowns, calls)
                 }
             }
         }
 
         var convList: [ConversationUsageSummary] = []
+        var allCalls: [TokenCallRecord] = []
         var aggByModel: [String: ModelUsageBreakdown] = [:]
         var grandExact = TokenTotals()
         var grandEst: UInt64 = 0
         var grandCost = 0.0
         var grandSavings = 0.0
 
-        for (_, pair) in bestByConvId {
-            convList.append(pair.summary)
-            grandExact.add(pair.summary.exact)
-            grandEst &+= pair.summary.estimatedOutputTokens
-            grandCost += pair.summary.totalCostUsd
-            grandSavings += pair.summary.cacheSavingsUsd
-            for (mid, br) in pair.breakdowns {
+        for (_, tuple) in bestByConvId {
+            convList.append(tuple.summary)
+            allCalls.append(contentsOf: tuple.calls)
+            grandExact.add(tuple.summary.exact)
+            grandEst &+= tuple.summary.estimatedOutputTokens
+            grandCost += tuple.summary.totalCostUsd
+            grandSavings += tuple.summary.cacheSavingsUsd
+            for (mid, br) in tuple.breakdowns {
                 var cur = aggByModel[mid] ?? ModelUsageBreakdown(modelId: mid)
                 cur.exact.add(br.exact)
                 cur.estimatedOutputTokens &+= br.estimatedOutputTokens
@@ -154,11 +167,19 @@ public actor TokenUsageScanner {
         }
 
         convList.sort { $0.lastModifiedMs > $1.lastModifiedMs }
+        allCalls.sort {
+            if $0.timestampMs != $1.timestampMs { return $0.timestampMs > $1.timestampMs }
+            return $0.stepIndex > $1.stepIndex
+        }
         let sortedModels = aggByModel.values.sorted { $0.exact.totalTokens > $1.exact.totalTokens }
+        let elapsedMs = max(1, Int(Date().timeIntervalSince(startedAt) * 1000))
 
         return TokenUsageSnapshot(
             scannedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
+            scanDurationMs: elapsedMs,
+            scannedRoots: roots.map { $0.url.path },
             conversations: convList,
+            calls: allCalls,
             byModel: sortedModels,
             exactTotals: grandExact,
             estimatedOutputTokens: grandEst,
@@ -264,6 +285,7 @@ public actor TokenUsageScanner {
         let lastModifiedMs: Int64
         let workspaceUri: String?
         let parentId: String?
+        let nestingDepth: Int
     }
 
     private func loadConversationSummariesIndex(rootURL: URL) -> [String: SummaryIndexMeta] {
@@ -279,6 +301,33 @@ public actor TokenUsageScanner {
 
         var map: [String: SummaryIndexMeta] = [:]
         let richRows = try? ro.query(
+            "SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, parent_conversation_id, nesting_depth FROM conversation_summaries",
+            map: { row in
+                (
+                    id: row.string(0) ?? "",
+                    title: row.string(1),
+                    steps: row.int(2),
+                    mtime: row.int64(3),
+                    ws: row.string(4),
+                    parent: row.string(5),
+                    depth: row.int(6)
+                )
+            }
+        )
+        if let richRows {
+            for r in richRows where !r.id.isEmpty {
+                let mtimeMs = r.mtime > 10_000_000_000 ? r.mtime : (r.mtime * 1000)
+                let parentVal = (r.parent?.isEmpty == false ? r.parent : nil) ?? parents[r.id]
+                map[r.id] = SummaryIndexMeta(
+                    title: r.title,
+                    stepCount: r.steps,
+                    lastModifiedMs: mtimeMs,
+                    workspaceUri: r.ws,
+                    parentId: parentVal,
+                    nestingDepth: r.depth
+                )
+            }
+        } else if let legacyRows = try? ro.query(
             "SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, parent_conversation_id FROM conversation_summaries",
             map: { row in
                 (
@@ -290,16 +339,17 @@ public actor TokenUsageScanner {
                     parent: row.string(5)
                 )
             }
-        )
-        if let richRows {
-            for r in richRows where !r.id.isEmpty {
+        ) {
+            for r in legacyRows where !r.id.isEmpty {
                 let mtimeMs = r.mtime > 10_000_000_000 ? r.mtime : (r.mtime * 1000)
+                let parentVal = (r.parent?.isEmpty == false ? r.parent : nil) ?? parents[r.id]
                 map[r.id] = SummaryIndexMeta(
                     title: r.title,
                     stepCount: r.steps,
                     lastModifiedMs: mtimeMs,
                     workspaceUri: r.ws,
-                    parentId: r.parent ?? parents[r.id]
+                    parentId: parentVal,
+                    nestingDepth: 0
                 )
             }
         }
@@ -341,7 +391,7 @@ public actor TokenUsageScanner {
         indexMeta: SummaryIndexMeta?,
         annotationMeta: (title: String?, lastViewMs: Int64?)?,
         attributionSpans: [AttributionSpan]
-    ) -> (summary: ConversationUsageSummary, breakdowns: [String: ModelUsageBreakdown]) {
+    ) -> (summary: ConversationUsageSummary, breakdowns: [String: ModelUsageBreakdown], calls: [TokenCallRecord]) {
         let turns = parseTurns(convId: convId, rootURL: rootURL, dbURL: dbURL, transcriptURL: transcriptURL)
         var isSwarm = false
         var stepCount = indexMeta?.stepCount ?? turns.count
@@ -364,15 +414,32 @@ public actor TokenUsageScanner {
             }
         }
 
+        let wsInfo = Self.parseWorkspaceInfo(from: indexMeta?.workspaceUri)
+        let sessionType: ConversationSessionType
+        if isSwarm || (indexMeta?.parentId?.isEmpty == false) || (indexMeta?.nestingDepth ?? 0) > 0 {
+            sessionType = .subagent
+        } else if sourceKind == "desktop" || sourceKind == "cli" {
+            sessionType = .main
+        } else {
+            sessionType = .other
+        }
+
+        let title = (annotationMeta?.title?.isEmpty == false ? annotationMeta!.title! : (indexMeta?.title?.isEmpty == false ? indexMeta!.title! : String(convId.prefix(12))))
+
         var exact = TokenTotals()
         var estOut: UInt64 = 0
         var totalCost = 0.0
         var totalSavings = 0.0
         var breakdowns: [String: ModelUsageBreakdown] = [:]
         var lastTurnMs: Int64 = 0
+        var callRecords: [TokenCallRecord] = []
+        callRecords.reserveCapacity(turns.count)
+
+        let fallbackTsMs = max(indexMeta?.lastModifiedMs ?? 0, annotationMeta?.lastViewMs ?? 0)
 
         for t in turns {
-            if t.timestampMs > lastTurnMs { lastTurnMs = t.timestampMs }
+            let effectiveTs = t.timestampMs > 0 ? t.timestampMs : fallbackTsMs
+            if effectiveTs > lastTurnMs { lastTurnMs = effectiveTs }
             if let ex = t.exact { exact.add(ex) }
             estOut &+= t.estimatedOutputTokens
             totalCost += t.costUsd
@@ -385,11 +452,27 @@ public actor TokenUsageScanner {
             br.estimatedCostUsd += t.costUsd
             br.cacheSavingsUsd += t.cacheSavingsUsd
             breakdowns[t.modelId] = br
+
+            callRecords.append(TokenCallRecord(
+                conversationId: convId,
+                conversationTitle: title,
+                sessionType: sessionType,
+                sourceKind: sourceKind,
+                workspaceName: wsInfo.name,
+                workspacePath: wsInfo.path,
+                stepIndex: t.stepIndex,
+                timestampMs: effectiveTs,
+                modelId: t.modelId,
+                exact: t.exact ?? TokenTotals(),
+                estimatedOutputTokens: t.estimatedOutputTokens,
+                costUsd: t.costUsd,
+                cacheSavingsUsd: t.cacheSavingsUsd,
+                ttftSeconds: t.ttftSeconds
+            ))
         }
 
         let lastModMs = max(indexMeta?.lastModifiedMs ?? 0, max(annotationMeta?.lastViewMs ?? 0, lastTurnMs))
         let primaryModel = breakdowns.values.max(by: { $0.exact.totalTokens < $1.exact.totalTokens })?.modelId ?? "unknown"
-        let title = (annotationMeta?.title?.isEmpty == false ? annotationMeta!.title! : (indexMeta?.title?.isEmpty == false ? indexMeta!.title! : String(convId.prefix(12))))
 
         // Match attribution span
         let attrAccountId = attributionSpans.first { span in
@@ -401,9 +484,13 @@ public actor TokenUsageScanner {
             title: title,
             sourceKind: sourceKind,
             workspaceUri: indexMeta?.workspaceUri,
+            workspaceName: wsInfo.name,
+            workspacePath: wsInfo.path,
             parentConversationId: indexMeta?.parentId,
             isSwarmWorker: isSwarm,
+            sessionType: sessionType,
             stepCount: stepCount,
+            callCount: callRecords.count,
             createdAtMs: createdMs,
             lastModifiedMs: lastModMs,
             exact: exact,
@@ -414,7 +501,38 @@ public actor TokenUsageScanner {
             modelsUsed: Array(breakdowns.keys).sorted(),
             attributedAccountId: attrAccountId
         )
-        return (summary, breakdowns)
+        return (summary, breakdowns, callRecords)
+    }
+
+    public static func parseWorkspaceInfo(from raw: String?) -> (name: String, path: String) {
+        guard let raw else { return ("未关联工作区", "") }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ("未关联工作区", "") }
+
+        var firstEntry = trimmed
+        if trimmed.hasPrefix("["),
+           let data = trimmed.data(using: .utf8),
+           let arr = try? JSONSerialization.jsonObject(with: data) as? [String],
+           let first = arr.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            firstEntry = first
+        } else if trimmed.contains("\n") {
+            firstEntry = trimmed.components(separatedBy: .newlines).first(where: { !$0.isEmpty }) ?? trimmed
+        }
+
+        let normalizedPath: String
+        if firstEntry.lowercased().hasPrefix("file://"), let url = URL(string: firstEntry) {
+            normalizedPath = url.path
+        } else if firstEntry.lowercased().hasPrefix("file://") {
+            let stripped = String(firstEntry.dropFirst("file://".count))
+            normalizedPath = stripped.removingPercentEncoding ?? stripped
+        } else {
+            normalizedPath = firstEntry.removingPercentEncoding ?? firstEntry
+        }
+
+        let cleanPath = normalizedPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanPath.isEmpty else { return ("未关联工作区", "") }
+        let name = URL(fileURLWithPath: cleanPath).lastPathComponent
+        return (name.isEmpty ? cleanPath : name, cleanPath)
     }
 
     private func parseTurns(convId: String, rootURL: URL, dbURL: URL, transcriptURL: URL) -> [TurnUsageRecord] {
