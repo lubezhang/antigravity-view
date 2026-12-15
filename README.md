@@ -1,5 +1,9 @@
 # Antigravity View
 
+[![CI](https://github.com/lubezhang/antigravity-view/actions/workflows/ci.yml/badge.svg)](https://github.com/lubezhang/antigravity-view/actions/workflows/ci.yml)
+[![Release](https://github.com/lubezhang/antigravity-view/actions/workflows/release.yml/badge.svg)](https://github.com/lubezhang/antigravity-view/actions/workflows/release.yml)
+[![Latest Release](https://img.shields.io/github/v/release/lubezhang/antigravity-view)](https://github.com/lubezhang/antigravity-view/releases/latest)
+
 A native macOS multi-account manager and CLI/MCP toolkit for **Antigravity** (Desktop, IDE, and `agy` CLI), built with **Swift 6** and **SwiftUI** with zero third-party package dependencies.
 
 Antigravity View combines unified multi-account quota monitoring, smart account switching, real-time local token usage analytics, paid-pool runway estimation, Gemini endpoint speed testing, and an encrypted local 2FA vault in a lightweight native macOS app.
@@ -111,9 +115,16 @@ Tests/
 └── AntigravityServicesTests/
 scripts/
 ├── dev-watch.sh           # Fast incremental debug build & auto-reload launcher
-├── bundle-app.sh          # Standalone macOS .app packager & ad-hoc signer
+├── bundle-app.sh          # Standalone macOS .app packager & ad-hoc signer (version-aware)
+├── package-release.sh     # Release packager (.dmg, .zip, CLI .tar.gz, SHA256SUMS.txt)
+├── release-version.py     # Semantic versioning, Release Notes & CHANGELOG.md automation
 └── build-icon.sh          # AppIcon.icns generator
 ```
+
+### Automated CI/CD & Releases
+- **Pull Requests (`ci.yml`)**: Automatically builds and runs `swift test` on `macos-15`.
+- **Pushes to `main` (`release.yml`)**: Automatically runs `swift test`, computes the next semantic version (`vX.Y.Z`) from Conventional Commits (`feat!:` / `BREAKING CHANGE` → major, `feat:` → minor, otherwise patch), packages `.dmg`, `.zip`, CLI `.tar.gz`, and `SHA256SUMS.txt`, updates `CHANGELOG.md`, tags the commit, and publishes a GitHub Release with structured release notes.
+- **Manual Dispatch**: You can also trigger `Release` manually from the GitHub Actions tab with a custom bump strategy (`auto` / `patch` / `minor` / `major`) or explicit version override.
 
 ### Data & Privacy
 - All account credentials, tokens, and 2FA secrets are stored locally under `~/.antigravity_view` (overridable via `ANTIGRAVITY_VIEW_DATA_DIR`) with `0600` file permissions and AES-256-GCM encryption.

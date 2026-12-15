@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "CHANGELOG.md"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Semantic version bump strategy"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+      custom_version:
+        description: "Optional exact version override (e.g. 1.2.0)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Test, Package & Publish Release (macOS)
+    runs-on: macos-15
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    steps:
+      - name: Checkout repository (full history & tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Show Swift & Xcode toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Cache SwiftPM build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-${{ runner.arch }}-spm-release-${{ hashFiles('Package.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-spm-release-
+
+      - name: Calculate next semantic version
+        id: ver
+        run: |
+          python3 scripts/release-version.py next-version \
+            --bump "${{ inputs.bump || 'auto' }}" \
+            --custom-version "${{ inputs.custom_version || '' }}" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Check if release should proceed
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -n "${{ steps.ver.outputs.prev_tag }}" ] && [ "${{ steps.ver.outputs.commit_count }}" = "0" ]; then
+            echo "No releasable commits since ${{ steps.ver.outputs.prev_tag }}, skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Proceeding with release ${{ steps.ver.outputs.tag }} (bump=${{ steps.ver.outputs.bump }}, commits=${{ steps.ver.outputs.commit_count }})"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests
+        if: steps.gate.outputs.should_release == 'true'
+        run: swift test
+
+      - name: Build & package macOS release artifacts
+        if: steps.gate.outputs.should_release == 'true'
+        run: |
+          bash scripts/package-release.sh \
+            "${{ steps.ver.outputs.version }}" \
+            "${{ github.run_number }}" \
+            "build/release"
+
+      - name: Generate structured Release Notes
+        if: steps.gate.outputs.should_release == 'true'
+        run: |
+          python3 scripts/release-version.py render-notes \
+            --version "${{ steps.ver.outputs.version }}" \
+            --prev-tag "${{ steps.ver.outputs.prev_tag }}" \
+            --repo "${{ github.repository }}" \
+            --sha256-file "build/release/SHA256SUMS.txt" \
+            --out "build/release/RELEASE_NOTES.md"
+
+      - name: Update CHANGELOG.md, commit & create git tag
+        if: steps.gate.outputs.should_release == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 scripts/release-version.py update-changelog \
+            --version "${{ steps.ver.outputs.version }}" \
+            --prev-tag "${{ steps.ver.outputs.prev_tag }}" \
+            --repo "${{ github.repository }}" \
+            --changelog "CHANGELOG.md"
+
+          if ! git diff --quiet CHANGELOG.md || [ -n "$(git ls-files --others --exclude-standard CHANGELOG.md)" ]; then
+            git add CHANGELOG.md
+            git commit -m "chore(release): ${{ steps.ver.outputs.tag }} [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+
+          git tag -a "${{ steps.ver.outputs.tag }}" -m "Release ${{ steps.ver.outputs.tag }}"
+          git push origin "${{ steps.ver.outputs.tag }}"
+
+      - name: Publish GitHub Release
+        if: steps.gate.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.ver.outputs.tag }}" \
+            build/release/*.dmg \
+            build/release/*.zip \
+            build/release/*.tar.gz \
+            build/release/SHA256SUMS.txt \
+            --title "Antigravity View ${{ steps.ver.outputs.tag }}" \
+            --notes-file "build/release/RELEASE_NOTES.md" \
+            --latest
+
+      - name: Upload workflow build artifacts
+        if: steps.gate.outputs.should_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-view-${{ steps.ver.outputs.tag }}-macos
+          path: |
+            build/release/*.dmg
+            build/release/*.zip
+            build/release/*.tar.gz
+            build/release/SHA256SUMS.txt
+            build/release/RELEASE_NOTES.md
+          retention-days: 30
