@@ -96,7 +96,7 @@ def cmd_next_version(args: argparse.Namespace) -> int:
         next_ver = tuple(int(p) for p in cleaned.split("."))  # type: ignore[assignment]
         chosen_bump = "custom"
     elif prev_ver is None:
-        next_ver = (0, 5, 2)
+        next_ver = (0, 6, 0)
         chosen_bump = "initial"
     else:
         chosen_bump = detect_auto_bump(commits) if args.bump == "auto" else args.bump
@@ -204,14 +204,21 @@ def cmd_render_notes(args: argparse.Namespace) -> int:
         if checksums:
             lines.append(f"### SHA-256 Checksums\n\n```text\n{checksums}\n```")
 
+    install_repo = repo or "lubezhang/antigravity-view"
     lines.append(
         "### Installation (macOS 14.0+)\n\n"
-        "1. Download the `.dmg` (recommended) or `.zip` asset below.\n"
-        "2. Drag **Antigravity View.app** into `/Applications`.\n"
-        "3. Because CI builds are ad-hoc signed, if macOS Gatekeeper warns on first launch, run:\n"
-        "   ```bash\n"
-        '   xattr -cr "/Applications/Antigravity View.app"\n'
-        "   ```"
+        "#### Option 1: One-Line Terminal Install (Recommended — No Gatekeeper Prompt)\n\n"
+        "```bash\n"
+        f"curl -fsSL https://raw.githubusercontent.com/{install_repo}/main/scripts/install.sh | bash -s -- --version {tag}\n"
+        "```\n\n"
+        "#### Option 2: Manual Download (`.dmg` / `.zip`)\n\n"
+        "1. Download the `.dmg` or `.zip` asset below and drag **Antigravity View.app** into `/Applications`.\n"
+        "2. Because CI builds are ad-hoc signed (not Apple-notarized), macOS Gatekeeper may display `\"Antigravity View.app\" Not Opened` on first launch. Allow it using either method:\n"
+        "   - **Terminal**:\n"
+        "     ```bash\n"
+        '     xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"\n'
+        "     ```\n"
+        "   - **System Settings (GUI)**: Click **Done** on the alert → open **System Settings → Privacy & Security** → scroll to **Security** → click **Open Anyway**."
     )
 
     content = "\n\n".join(lines) + "\n"
