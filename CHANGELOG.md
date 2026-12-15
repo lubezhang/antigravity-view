@@ -3,6 +3,16 @@
 All notable changes to **Antigravity View** are documented in this file.
 Versions and release notes are automatically maintained by GitHub Actions on pushes to `main`.
 
+
+## [v0.6.0](https://github.com/lubezhang/antigravity-view/releases/tag/v0.6.0) - 2026-12-15
+
+### Features
+
+- **release**: add curl installer, AI-friendly README, and set version baseline to 0.6.0 ([`3ba7584`](https://github.com/lubezhang/antigravity-view/commit/3ba7584273bd21823c8ff445c5597a152e3cc6d0))
+- **ui**: enforce minimum window size and full-width responsive layouts ([`a310197`](https://github.com/lubezhang/antigravity-view/commit/a310197f0da10be6ef5197b7824866f18b2d9bc2))
+
+**Full Changelog**: [v0.5.2...v0.6.0](https://github.com/lubezhang/antigravity-view/compare/v0.5.2...v0.6.0)
+
 ## [v0.5.2](https://github.com/lubezhang/antigravity-view/releases/tag/v0.5.2) - 2026-12-15
 
 ### Features
