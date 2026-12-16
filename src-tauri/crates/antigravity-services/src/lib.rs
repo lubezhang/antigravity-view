@@ -1,1 +1,10 @@
 //! Antigravity Services: OAuth, account switch coordinator, quota scheduler, CDP, token scanner, speedtest, proxy, wakeup, integrations.
+
+pub mod auth;
+pub mod backup;
+pub mod error;
+pub mod integrations;
+pub mod proxy;
+pub mod token_usage;
+
+pub use error::{ServiceError, ServiceResult};
