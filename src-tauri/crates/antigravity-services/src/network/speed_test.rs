@@ -11,6 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
+#[cfg(unix)]
 use std::process::Stdio;
 use std::sync::{Arc, Once, OnceLock};
 use std::task::{Context, Poll};

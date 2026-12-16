@@ -22,22 +22,27 @@ concurrency:
   group: build-apps-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   build-windows:
     name: Build Windows App (.exe / .msi)
+    timeout-minutes: 35
     if: inputs.platform == 'windows' || inputs.platform == 'all'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -49,6 +54,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: tauri2-workspace
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -56,6 +63,7 @@ jobs:
       - name: Build & package Windows application
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $argsList = @(
             "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", "scripts/package-release.ps1",
@@ -68,7 +76,7 @@ jobs:
           pwsh @argsList
 
       - name: Upload Windows installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: antigravity-view-windows-${{ github.run_number }}
           path: |
@@ -80,19 +88,20 @@ jobs:
 
   build-macos:
     name: Build macOS App (.dmg / .zip)
+    timeout-minutes: 35
     if: inputs.platform == 'macos' || inputs.platform == 'all'
     runs-on: macos-15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -104,6 +113,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: tauri2-workspace
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -116,7 +127,7 @@ jobs:
             "build/release"
 
       - name: Upload macOS installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: antigravity-view-macos-${{ github.run_number }}
           path: |

@@ -2,10 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
+use antigravity_core::crypto::ensure_not_symlink;
 use antigravity_core::crypto::{
-    ensure_not_symlink, sha256_hex, to_compact_sorted_json, to_pretty_sorted_json, write_atomic,
+    sha256_hex, to_compact_sorted_json, to_pretty_sorted_json, write_atomic,
     SecureAccountCrypto,
 };
 use antigravity_core::models::{AntigravityLaunchClient, LaunchProxy, TokenData};
@@ -14,6 +17,7 @@ use antigravity_core::{CoreError, DataPaths};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use url::Url;
+#[cfg(any(unix, test))]
 use uuid::Uuid;
 
 use crate::auth::GoogleOAuthService;
@@ -515,9 +519,10 @@ impl OrcaIntegrator {
         let account = self.account_store.load_account(account_id)?;
         let user_data = self.user_data_dir();
         let binding_root = user_data
-            .join("cockpit-providers/antigravity")
+            .join("cockpit-providers")
+            .join("antigravity")
             .join(Self::DEFAULT_BINDING_ID);
-        let acp_dir = binding_root.join("profile/antigravity-acp");
+        let acp_dir = binding_root.join("profile").join("antigravity-acp");
 
         write_isolated_acp_credentials(&acp_dir, &account.token, &account.email)?;
 
@@ -950,7 +955,11 @@ mod tests {
         let applied_live = integrator.bind_account(&saved.id).await.unwrap();
         assert!(!applied_live);
 
-        let wrapper = orca_dir.join("cockpit-providers/antigravity/antigravity-view-default/run-agy");
+        let wrapper = orca_dir
+            .join("cockpit-providers")
+            .join("antigravity")
+            .join("antigravity-view-default")
+            .join("run-agy");
         assert!(wrapper.is_file());
         #[cfg(unix)]
         {

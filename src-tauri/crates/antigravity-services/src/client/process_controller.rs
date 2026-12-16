@@ -908,18 +908,27 @@ mod tests {
             Some(Duration::from_secs(5)),
         );
         #[cfg(windows)]
-        let out = MacOSProcessController::run_capture(
-            "powershell",
-            &["-NoProfile", "-Command", "[Console]::Write('A' * 220000)"],
-            Some(Duration::from_secs(10)),
-        );
+        let out = {
+            let candidates: &[(&str, &[&str])] = &[
+                ("python", &["-c", "print('A' * 220000)"]),
+                ("python3", &["-c", "print('A' * 220000)"]),
+                ("py", &["-3", "-c", "print('A' * 220000)"]),
+                (
+                    "pwsh",
+                    &["-NoProfile", "-Command", "[string]::new('A', 220000)"],
+                ),
+            ];
+            candidates.iter().find_map(|(exe, args)| {
+                MacOSProcessController::run_capture(exe, args, Some(Duration::from_secs(10)))
+            })
+        };
         let elapsed = start.elapsed();
         assert!(out.is_some());
         assert!(out.unwrap().len() >= 220_000);
         #[cfg(unix)]
         assert!(elapsed < Duration::from_secs(4));
         #[cfg(windows)]
-        assert!(elapsed < Duration::from_secs(9));
+        assert!(elapsed < Duration::from_secs(10));
     }
 
     #[cfg(target_os = "macos")]

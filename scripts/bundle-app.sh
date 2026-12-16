@@ -9,7 +9,8 @@ DEFAULT_VERSION="$(python3 -c 'import json; print(json.load(open("package.json",
 APP_VERSION="${APP_VERSION:-$DEFAULT_VERSION}"
 APP_VERSION="${APP_VERSION#v}"
 APP_BUILD_NUMBER="${APP_BUILD_NUMBER:-1}"
-TARGET_TRIPLE="${TARGET_TRIPLE:-$(rustc -vV | awk '/^host:/ { print $2 }')}"
+HOST_TRIPLE="$(rustc -vV | awk '/^host:/ { print $2 }')"
+TARGET_TRIPLE="${TARGET_TRIPLE:-$HOST_TRIPLE}"
 
 python3 "$ROOT_DIR/scripts/sync-version.py" "$APP_VERSION"
 
@@ -17,12 +18,16 @@ echo "==> Building sidecar antigravity-view-cli (${CONFIG}, ${TARGET_TRIPLE})...
 bash "$ROOT_DIR/scripts/build-sidecar.sh" "$CONFIG" "$TARGET_TRIPLE"
 
 echo "==> Building Tauri 2 application bundle (${CONFIG}, ${TARGET_TRIPLE})..."
-if [ "$CONFIG" = "release" ]; then
-    pnpm tauri build --bundles app --target "$TARGET_TRIPLE"
-    TAURI_APP="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/release/bundle/macos/Antigravity View.app"
+TAURI_ARGS=(tauri build --bundles app)
+if [ "$CONFIG" != "release" ]; then
+    TAURI_ARGS+=(--debug)
+fi
+if [ "$TARGET_TRIPLE" = "$HOST_TRIPLE" ]; then
+    pnpm "${TAURI_ARGS[@]}"
+    TAURI_APP="$ROOT_DIR/src-tauri/target/${CONFIG}/bundle/macos/Antigravity View.app"
 else
-    pnpm tauri build --debug --bundles app --target "$TARGET_TRIPLE"
-    TAURI_APP="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/debug/bundle/macos/Antigravity View.app"
+    pnpm "${TAURI_ARGS[@]}" --target "$TARGET_TRIPLE"
+    TAURI_APP="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/${CONFIG}/bundle/macos/Antigravity View.app"
 fi
 
 if [ ! -d "$TAURI_APP" ]; then

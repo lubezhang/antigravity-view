@@ -15,9 +15,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.label }})
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -31,15 +36,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -53,6 +58,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: tauri2-workspace
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -67,7 +74,9 @@ jobs:
       - name: Build sidecar CLI for host target (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile debug
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile debug
 
       - name: Run Rust workspace unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
@@ -77,20 +86,21 @@ jobs:
 
   package-windows:
     name: Build Windows Installers (.exe / .msi)
+    timeout-minutes: 35
     needs: build-and-test
     if: github.event_name != 'workflow_dispatch' || inputs.package_windows
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -102,6 +112,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: tauri2-workspace
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -109,12 +121,13 @@ jobs:
       - name: Package Windows release artifacts
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 `
             -BuildNumber "${{ github.run_number }}" `
             -OutDir "build/release"
 
       - name: Upload Windows CI installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: antigravity-view-windows-ci-${{ github.run_number }}
           path: |

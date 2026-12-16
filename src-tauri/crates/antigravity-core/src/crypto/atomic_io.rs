@@ -102,8 +102,7 @@ impl Drop for FlockGuard {
         }
         #[cfg(not(unix))]
         {
-            use fs2::FileExt;
-            let _ = self.file.unlock();
+            let _ = fs2::FileExt::unlock(&self.file);
         }
     }
 }
@@ -314,6 +313,8 @@ fn write_temp_and_rename(
     opts.write(true).create_new(true);
     #[cfg(unix)]
     opts.mode(permissions);
+    #[cfg(not(unix))]
+    let _ = permissions;
 
     let mut file = opts.open(&tmp_path).map_err(|err| AtomicFileError::OpenFailed {
         path: tmp_path.display().to_string(),

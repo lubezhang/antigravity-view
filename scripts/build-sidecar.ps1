@@ -19,25 +19,32 @@ $ErrorActionPreference = "Stop"
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RootDir
 
+$RustcInfo = & rustc -vV
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to run 'rustc -vV'. Ensure Rust toolchain is installed and on PATH."
+}
+$HostLine = $RustcInfo | Where-Object { $_ -match "^host:\s*(.+)$" } | Select-Object -First 1
+if (-not $HostLine) {
+    throw "Unable to determine Rust host target triple from 'rustc -vV'."
+}
+$HostTriple = ($HostLine -replace "^host:\s*", "").Trim()
+
 if ([string]::IsNullOrWhiteSpace($TargetTriple)) {
-    $RustcInfo = & rustc -vV
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to run 'rustc -vV'. Ensure Rust toolchain is installed and on PATH."
-    }
-    $HostLine = $RustcInfo | Where-Object { $_ -match "^host:\s*(.+)$" } | Select-Object -First 1
-    if (-not $HostLine) {
-        throw "Unable to determine Rust host target triple from 'rustc -vV'."
-    }
-    $TargetTriple = ($HostLine -replace "^host:\s*", "").Trim()
+    $TargetTriple = $HostTriple
 }
 
 $ManifestPath = Join-Path $RootDir "src-tauri\Cargo.toml"
 $BinDir = Join-Path $RootDir "src-tauri\binaries"
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
-$CargoArgs = @("build", "--manifest-path", $ManifestPath, "-p", "antigravity-cli", "--target", $TargetTriple)
+$CargoArgs = @("build", "--manifest-path", $ManifestPath, "-p", "antigravity-cli")
 if ($Profile -eq "release") {
     $CargoArgs += "--release"
+}
+
+$IsHostTarget = ($TargetTriple -eq $HostTriple)
+if (-not $IsHostTarget) {
+    $CargoArgs += @("--target", $TargetTriple)
 }
 
 Write-Host "==> Building antigravity-view-cli ($Profile, target=$TargetTriple)..."
@@ -47,7 +54,11 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $Ext = if ($TargetTriple -like "*windows*") { ".exe" } else { "" }
-$SrcBin = Join-Path $RootDir "src-tauri\target\$TargetTriple\$Profile\antigravity-view-cli$Ext"
+if ($IsHostTarget) {
+    $SrcBin = Join-Path $RootDir "src-tauri\target\$Profile\antigravity-view-cli$Ext"
+} else {
+    $SrcBin = Join-Path $RootDir "src-tauri\target\$TargetTriple\$Profile\antigravity-view-cli$Ext"
+}
 if (-not (Test-Path -LiteralPath $SrcBin)) {
     throw "Built sidecar binary not found at $SrcBin"
 }

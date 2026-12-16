@@ -960,6 +960,8 @@ fn set_mode_0755(path: &Path) {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
     }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 struct TempDirCleanup(PathBuf);

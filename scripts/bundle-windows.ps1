@@ -31,17 +31,20 @@ if ([string]::IsNullOrWhiteSpace($AppVersion)) {
 }
 $AppVersion = $AppVersion.Trim().TrimStart("v")
 
-if ([string]::IsNullOrWhiteSpace($TargetTriple)) {
-    $RustcInfo = & rustc -vV
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to run 'rustc -vV'."
-    }
-    $HostLine = $RustcInfo | Where-Object { $_ -match "^host:\s*(.+)$" } | Select-Object -First 1
-    if (-not $HostLine) {
-        throw "Unable to determine Rust host target triple from 'rustc -vV'."
-    }
-    $TargetTriple = ($HostLine -replace "^host:\s*", "").Trim()
+$RustcInfo = & rustc -vV
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to run 'rustc -vV'."
 }
+$HostLine = $RustcInfo | Where-Object { $_ -match "^host:\s*(.+)$" } | Select-Object -First 1
+if (-not $HostLine) {
+    throw "Unable to determine Rust host target triple from 'rustc -vV'."
+}
+$HostTriple = ($HostLine -replace "^host:\s*", "").Trim()
+
+if ([string]::IsNullOrWhiteSpace($TargetTriple)) {
+    $TargetTriple = $HostTriple
+}
+$IsHostTarget = ($TargetTriple -eq $HostTriple)
 
 function Invoke-SyncVersion([string]$Version) {
     $SyncScript = Join-Path $RootDir "scripts\sync-version.py"
@@ -66,7 +69,10 @@ Write-Host "==> Building sidecar antigravity-view-cli ($Config, $TargetTriple)..
 & (Join-Path $PSScriptRoot "build-sidecar.ps1") -Profile $Config -TargetTriple $TargetTriple
 
 Write-Host "==> Building Tauri 2 Windows bundles ($Config, $TargetTriple, bundles=$Bundles)..."
-$TauriArgs = @("tauri", "build", "--bundles", $Bundles, "--target", $TargetTriple)
+$TauriArgs = @("tauri", "build", "--bundles", $Bundles)
+if (-not $IsHostTarget) {
+    $TauriArgs += @("--target", $TargetTriple)
+}
 if ($Config -eq "debug") {
     $TauriArgs += "--debug"
 }
@@ -75,7 +81,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "pnpm tauri build failed with exit code $LASTEXITCODE"
 }
 
-$BundleRoot = Join-Path $RootDir "src-tauri\target\$TargetTriple\$Config\bundle"
+if ($IsHostTarget) {
+    $BundleRoot = Join-Path $RootDir "src-tauri\target\$Config\bundle"
+} else {
+    $BundleRoot = Join-Path $RootDir "src-tauri\target\$TargetTriple\$Config\bundle"
+}
 $OutDir = Join-Path $RootDir "build\windows"
 if (Test-Path -LiteralPath $OutDir) {
     Remove-Item -LiteralPath $OutDir -Recurse -Force

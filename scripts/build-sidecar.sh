@@ -5,19 +5,25 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 PROFILE="${1:-release}"
-TARGET_TRIPLE="${2:-$(rustc -vV | awk '/^host:/ { print $2 }')}"
+HOST_TRIPLE="$(rustc -vV | awk '/^host:/ { print $2 }')"
+TARGET_TRIPLE="${2:-$HOST_TRIPLE}"
 
 BIN_DIR="$ROOT_DIR/src-tauri/binaries"
 mkdir -p "$BIN_DIR"
 
+CARGO_ARGS=(build --manifest-path "$ROOT_DIR/src-tauri/Cargo.toml" -p antigravity-cli)
 if [ "$PROFILE" = "release" ]; then
-    echo "==> Building antigravity-view-cli (release, target=${TARGET_TRIPLE})..."
-    cargo build --manifest-path "$ROOT_DIR/src-tauri/Cargo.toml" --release -p antigravity-cli --target "$TARGET_TRIPLE"
-    SRC_BIN="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/release/antigravity-view-cli"
+    CARGO_ARGS+=(--release)
+fi
+
+if [ "$TARGET_TRIPLE" = "$HOST_TRIPLE" ]; then
+    echo "==> Building antigravity-view-cli (${PROFILE}, host=${TARGET_TRIPLE})..."
+    cargo "${CARGO_ARGS[@]}"
+    SRC_BIN="$ROOT_DIR/src-tauri/target/${PROFILE}/antigravity-view-cli"
 else
-    echo "==> Building antigravity-view-cli (debug, target=${TARGET_TRIPLE})..."
-    cargo build --manifest-path "$ROOT_DIR/src-tauri/Cargo.toml" -p antigravity-cli --target "$TARGET_TRIPLE"
-    SRC_BIN="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/debug/antigravity-view-cli"
+    echo "==> Building antigravity-view-cli (${PROFILE}, target=${TARGET_TRIPLE})..."
+    cargo "${CARGO_ARGS[@]}" --target "$TARGET_TRIPLE"
+    SRC_BIN="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/${PROFILE}/antigravity-view-cli"
 fi
 
 EXT=""

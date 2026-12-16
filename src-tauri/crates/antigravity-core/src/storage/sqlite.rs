@@ -58,6 +58,8 @@ impl SqliteDatabase {
                 }
             }
             if let Some(perms) = options.permissions {
+                #[cfg(not(unix))]
+                let _ = perms;
                 if !path.exists() {
                     let mut opts = OpenOptions::new();
                     opts.create(true).read(true).write(true);

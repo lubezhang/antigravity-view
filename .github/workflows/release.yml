@@ -30,9 +30,14 @@ concurrency:
   group: release-main
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   prepare:
     name: Determine Release Version
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
     outputs:
@@ -44,7 +49,7 @@ jobs:
       commit_count: ${{ steps.ver.outputs.commit_count }}
     steps:
       - name: Checkout repository (full history & tags)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -70,20 +75,21 @@ jobs:
 
   build-macos:
     name: Build & Package (macOS · Tauri 2)
+    timeout-minutes: 35
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: macos-15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -95,6 +101,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: tauri2-workspace
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -113,7 +121,7 @@ jobs:
             "build/release"
 
       - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -125,20 +133,21 @@ jobs:
 
   build-windows:
     name: Build & Package (Windows · Tauri 2)
+    timeout-minutes: 35
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -150,6 +159,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: tauri2-workspace
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -157,6 +168,7 @@ jobs:
       - name: Build frontend & run Rust workspace unit tests
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           pnpm build
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile debug
           cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
@@ -164,13 +176,14 @@ jobs:
       - name: Build & package Windows release artifacts
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 `
             -Version "${{ needs.prepare.outputs.version }}" `
             -BuildNumber "${{ github.run_number }}" `
             -OutDir "build/release"
 
       - name: Upload Windows release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -182,18 +195,19 @@ jobs:
 
   publish:
     name: Publish Multi-Platform GitHub Release
+    timeout-minutes: 15
     needs: [prepare, build-macos, build-windows]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository (full history & tags)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
 
       - name: Download macOS & Windows release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: build/release
@@ -262,7 +276,7 @@ jobs:
             --latest
 
       - name: Upload combined workflow release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: antigravity-view-${{ needs.prepare.outputs.tag }}-all
           path: |

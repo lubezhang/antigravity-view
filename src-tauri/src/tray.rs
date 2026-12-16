@@ -160,6 +160,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         render_tray_pixmap(&AppConfig::default(), None)
     };
 
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .icon(initial_img)
         .menu(&menu)
