@@ -247,7 +247,7 @@ impl MacOSProcessController {
             main_pids
         };
         for &pid in graceful_targets {
-            send_signal(pid, libc::SIGTERM);
+            send_sigterm(pid);
         }
         if wait_for_bundle_processes_exit(app_bundle_path, Duration::from_secs(4)) {
             std::thread::sleep(Duration::from_millis(250));
@@ -258,7 +258,7 @@ impl MacOSProcessController {
         let after_graceful = Self::list_all_bundle_processes(app_bundle_path);
         for pid in after_graceful {
             if Self::is_process_alive(pid) {
-                send_signal(pid, libc::SIGTERM);
+                send_sigterm(pid);
             }
         }
         if wait_for_bundle_processes_exit(app_bundle_path, Duration::from_millis(2500)) {
@@ -270,7 +270,7 @@ impl MacOSProcessController {
         let stubborn = Self::list_all_bundle_processes(app_bundle_path);
         for pid in stubborn {
             if Self::is_process_alive(pid) {
-                send_signal(pid, libc::SIGKILL);
+                send_sigkill(pid);
             }
         }
         let clean = wait_for_bundle_processes_exit(app_bundle_path, Duration::from_secs(6));
@@ -287,7 +287,7 @@ impl MacOSProcessController {
         }
         if !force_for_restart {
             for &pid in pids {
-                send_signal(pid, libc::SIGTERM);
+                send_sigterm(pid);
             }
             if Self::wait_for_exit(pids, Duration::from_secs(2)) {
                 return true;
@@ -296,7 +296,7 @@ impl MacOSProcessController {
 
         for &pid in pids {
             if Self::is_process_alive(pid) {
-                send_signal(pid, libc::SIGKILL);
+                send_sigkill(pid);
             }
         }
         if Self::wait_for_exit(pids, Duration::from_secs(20)) {
@@ -306,7 +306,7 @@ impl MacOSProcessController {
         // Secondary retry for lingering processes
         for &pid in pids {
             if Self::is_process_alive(pid) {
-                send_signal(pid, libc::SIGKILL);
+                send_sigkill(pid);
             }
         }
         Self::wait_for_exit(pids, Duration::from_secs(6))
@@ -711,7 +711,7 @@ impl MacOSProcessController {
                 Ok(Some(_)) => break,
                 Ok(None) => {
                     if Instant::now() >= deadline {
-                        send_signal(pid, libc::SIGTERM);
+                        send_sigterm(pid);
                         let kill_deadline = Instant::now() + Duration::from_millis(400);
                         while Instant::now() < kill_deadline {
                             if child.try_wait().ok().flatten().is_some() {
@@ -763,13 +763,41 @@ fn current_euid() -> u32 {
     }
 }
 
-fn send_signal(pid: i32, sig: libc::c_int) {
+fn send_sigterm(pid: i32) {
     if pid <= 0 {
         return;
     }
     #[cfg(unix)]
     unsafe {
-        let _ = libc::kill(pid, sig);
+        let _ = libc::kill(pid, libc::SIGTERM);
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+fn send_sigkill(pid: i32) {
+    if pid <= 0 {
+        return;
+    }
+    #[cfg(unix)]
+    unsafe {
+        let _ = libc::kill(pid, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 }
 
@@ -873,15 +901,25 @@ mod tests {
     #[test]
     fn test_run_capture_large_stdout_no_deadlock() {
         let start = Instant::now();
+        #[cfg(unix)]
         let out = MacOSProcessController::run_capture(
             "/usr/bin/python3",
             &["-c", "print('A' * 220000)"],
             Some(Duration::from_secs(5)),
         );
+        #[cfg(windows)]
+        let out = MacOSProcessController::run_capture(
+            "powershell",
+            &["-NoProfile", "-Command", "[Console]::Write('A' * 220000)"],
+            Some(Duration::from_secs(10)),
+        );
         let elapsed = start.elapsed();
         assert!(out.is_some());
         assert!(out.unwrap().len() >= 220_000);
+        #[cfg(unix)]
         assert!(elapsed < Duration::from_secs(4));
+        #[cfg(windows)]
+        assert!(elapsed < Duration::from_secs(9));
     }
 
     #[cfg(target_os = "macos")]

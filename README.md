@@ -10,7 +10,7 @@ A lightweight desktop multi-account manager, local token usage analyzer, Gemini 
 
 | Property | Value |
 | :--- | :--- |
-| **Platform** | macOS 14.0+ (Sonoma or later); Tauri 2 architecture ready for cross-platform expansion |
+| **Platform** | macOS 14.0+ (Apple Silicon / Intel) & Windows 10/11 (x64) |
 | **Tech Stack** | Tauri 2, Rust Cargo Workspace (Tokio, Rusqlite, Hyper/Rustls), React 19, TypeScript, Tailwind CSS v4 |
 | **App Bundle** | `/Applications/Antigravity View.app` (`identifier`: `com.antigravity.view`) |
 | **Embedded CLI** | `/Applications/Antigravity View.app/Contents/MacOS/antigravity-view-cli` (Tauri Sidecar) |
@@ -66,11 +66,11 @@ Optional flags (pass after `bash -s --`):
 
 ### Option 2: Manual Download (GitHub Releases)
 
-1. Download the latest `.dmg` or `.zip` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest) and drag **Antigravity View.app** into `/Applications`.
-2. If macOS Gatekeeper prompts on first launch, run:
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"
-   ```
+- **macOS**: Download the latest `.dmg` or `.zip` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest) and drag **Antigravity View.app** into `/Applications`. If macOS Gatekeeper prompts on first launch, run:
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"
+  ```
+- **Windows (10/11 x64)**: Download `AntigravityView-v<version>-windows-x64-setup.exe` (NSIS installer) or `AntigravityView-v<version>-windows-x64.msi` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest). If SmartScreen prompts on an unsigned CI build, click **More info → Run anyway**.
 
 ---
 
@@ -148,17 +148,22 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 
 ## Development & Build from Source
 
-**Requirements:** Node.js 22+, pnpm 10+, Rust 1.92+ toolchain, Xcode Command Line Tools (macOS).
+**Requirements:** Node.js 22+, pnpm 10+, Rust 1.92+ toolchain, Xcode Command Line Tools (macOS) or Visual Studio C++ Build Tools + WebView2 (Windows).
 
-| Task | Command |
-| :--- | :--- |
-| Install frontend dependencies | `pnpm install` |
-| Run Rust workspace tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
-| Run frontend typecheck & build | `pnpm build` |
-| Build sidecar CLI (debug) | `./scripts/build-sidecar.sh debug` |
-| Dev mode with Vite HMR | `pnpm tauri dev` |
-| Build release `.app` bundle | `./scripts/bundle-app.sh release` → outputs `build/Antigravity View.app` |
-| Package release artifacts | `./scripts/package-release.sh <version> <build_number>` → outputs `.dmg`, `.zip`, CLI `.tar.gz`, `SHA256SUMS.txt` |
+| Task | macOS Command | Windows (PowerShell) Command |
+| :--- | :--- | :--- |
+| Install frontend dependencies | `pnpm install` | `pnpm install` |
+| Run Rust workspace tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
+| Run frontend typecheck & build | `pnpm build` | `pnpm build` |
+| Build sidecar CLI (debug) | `./scripts/build-sidecar.sh debug` | `pwsh -File scripts/build-sidecar.ps1 -Profile debug` |
+| Dev mode with Vite HMR | `pnpm tauri dev` | `pnpm tauri dev` |
+| Build release desktop bundle | `pnpm build:macos` → `build/Antigravity View.app` | `pnpm build:windows` → `build/windows/*.exe, *.msi` |
+| Package release artifacts | `pnpm package:macos` → `.dmg`, `.zip`, CLI `.tar.gz`, `SHA256SUMS.txt` | `pnpm package:windows` → `-setup.exe`, `.msi`, CLI `.zip`, `SHA256SUMS.txt` |
+
+> **GitHub Actions Automated Builds:**
+> - **CI (`ci.yml`)**: Runs macOS + Windows tests & Clippy on PRs, and builds & uploads Windows `.exe` / `.msi` installers as workflow artifacts.
+> - **Build Desktop Apps (`build-apps.yml`)**: Manual `workflow_dispatch` to build Windows, macOS, or both installers on any branch.
+> - **Release (`release.yml`)**: Builds macOS + Windows release artifacts in parallel on pushes to `main` and publishes a combined GitHub Release with merged `SHA256SUMS.txt`.
 
 ### Repository Layout
 
@@ -177,11 +182,14 @@ src-tauri/                        # Tauri 2 Rust host + Cargo Workspace
     ├── antigravity-services/     # OAuth, switch coordinator, 3-channel quota, CDP, token scanner, speedtest, proxy, wakeup, WS/HTTP
     └── antigravity-cli/          # Standalone CLI & stdio JSON-RPC 2.0 MCP server (bundled as Tauri sidecar)
 scripts/
-├── build-sidecar.sh              # Builds antigravity-view-cli sidecar binary for target triple
+├── build-sidecar.sh              # Builds antigravity-view-cli sidecar binary (macOS / Unix)
+├── build-sidecar.ps1             # Builds antigravity-view-cli.exe sidecar binary (Windows PowerShell)
 ├── sync-version.py               # Synchronizes SemVer across package.json, tauri.conf.json, and Cargo.toml
-├── bundle-app.sh                 # Builds Tauri 2 .app bundle with embedded CLI & ad-hoc signing
-├── package-release.sh            # Release packager (.dmg, .zip, CLI .tar.gz, SHA256SUMS.txt)
-├── release-version.py            # Semantic versioning, Release Notes & CHANGELOG.md automation
+├── bundle-app.sh                 # Builds Tauri 2 macOS .app bundle with embedded CLI & ad-hoc signing
+├── bundle-windows.ps1            # Builds Tauri 2 Windows NSIS (.exe) & MSI (.msi) bundles with embedded CLI
+├── package-release.sh            # macOS release packager (.dmg, .zip, CLI .tar.gz, SHA256SUMS.txt)
+├── package-release.ps1           # Windows release packager (-setup.exe, .msi, CLI .zip, SHA256SUMS.txt)
+├── release-version.py            # Semantic versioning, multi-platform Release Notes & CHANGELOG.md automation
 └── install.sh                    # One-line macOS installer (SHA-256 verification & quarantine cleanup)
 ```
 

@@ -206,19 +206,24 @@ def cmd_render_notes(args: argparse.Namespace) -> int:
 
     install_repo = repo or "lubezhang/antigravity-view"
     lines.append(
-        "### Installation (macOS 14.0+)\n\n"
-        "#### Option 1: One-Line Terminal Install (Recommended — No Gatekeeper Prompt)\n\n"
+        "### Installation\n\n"
+        "#### macOS (14.0+ / Apple Silicon & Intel)\n\n"
+        "**Option 1: One-Line Terminal Install (Recommended — No Gatekeeper Prompt)**\n\n"
         "```bash\n"
         f"curl -fsSL https://raw.githubusercontent.com/{install_repo}/main/scripts/install.sh | bash -s -- --version {tag}\n"
         "```\n\n"
-        "#### Option 2: Manual Download (`.dmg` / `.zip`)\n\n"
+        "**Option 2: Manual Download (`.dmg` / `.zip`)**\n\n"
         "1. Download the `.dmg` or `.zip` asset below and drag **Antigravity View.app** into `/Applications`.\n"
         "2. Because CI builds are ad-hoc signed (not Apple-notarized), macOS Gatekeeper may display `\"Antigravity View.app\" Not Opened` on first launch. Allow it using either method:\n"
         "   - **Terminal**:\n"
         "     ```bash\n"
         '     xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"\n'
         "     ```\n"
-        "   - **System Settings (GUI)**: Click **Done** on the alert → open **System Settings → Privacy & Security** → scroll to **Security** → click **Open Anyway**."
+        "   - **System Settings (GUI)**: Click **Done** on the alert → open **System Settings → Privacy & Security** → scroll to **Security** → click **Open Anyway**.\n\n"
+        "#### Windows (10 / 11 · x64)\n\n"
+        "1. Download `AntigravityView-v" + version + "-windows-x64-setup.exe` (NSIS installer, recommended) or `AntigravityView-v" + version + "-windows-x64.msi` below and run it.\n"
+        "2. Because CI builds are unsigned, Windows SmartScreen may show **Windows protected your PC** on first run — click **More info** → **Run anyway**.\n"
+        "3. Standalone CLI sidecar binary is also attached as `antigravity-view-cli-v" + version + "-windows-x64.zip`."
     )
 
     content = "\n\n".join(lines) + "\n"

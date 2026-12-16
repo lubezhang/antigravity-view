@@ -8,7 +8,15 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:sidecar": "bash scripts/build-sidecar.sh release",
+    "build:sidecar:debug": "bash scripts/build-sidecar.sh debug",
+    "build:sidecar:win": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile release",
+    "build:sidecar:win:debug": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile debug",
+    "build:macos": "bash scripts/bundle-app.sh release",
+    "package:macos": "bash scripts/package-release.sh",
+    "build:windows": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/bundle-windows.ps1 -Config release",
+    "package:windows": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.13.6",

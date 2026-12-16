@@ -27,5 +27,7 @@ esac
 
 DEST_BIN="$BIN_DIR/antigravity-view-cli-${TARGET_TRIPLE}${EXT}"
 cp "${SRC_BIN}${EXT}" "$DEST_BIN"
-chmod +x "$DEST_BIN"
+if [ -z "$EXT" ]; then
+    chmod +x "$DEST_BIN"
+fi
 echo "==> Sidecar CLI staged: $DEST_BIN"

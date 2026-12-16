@@ -111,7 +111,7 @@ pub fn hide_tray_popover(app: &AppHandle) {
     }
 }
 
-/// Toggle the `tray-popover` window anchored right beneath the tray icon.
+/// Toggle the `tray-popover` window anchored right beneath (macOS) or above (Windows) the tray icon.
 pub fn toggle_tray_popover(app: &AppHandle) {
     let Some(popover) = app.get_webview_window("tray-popover") else {
         show_main_window(app);
@@ -121,7 +121,12 @@ pub fn toggle_tray_popover(app: &AppHandle) {
     if popover.is_visible().unwrap_or(false) {
         let _ = popover.hide();
     } else {
-        if popover.move_window(Position::TrayBottomCenter).is_err() {
+        #[cfg(target_os = "windows")]
+        let preferred = Position::TrayTopCenter;
+        #[cfg(not(target_os = "windows"))]
+        let preferred = Position::TrayBottomCenter;
+
+        if popover.move_window(preferred).is_err() {
             let _ = popover.move_window(Position::TrayCenter);
         }
         let _ = popover.show();
@@ -164,6 +169,10 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         builder = builder.icon_as_template(is_template);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = is_template;
     }
 
     builder
@@ -218,12 +227,37 @@ pub fn refresh_tray_icon(app: &AppHandle, config: &AppConfig, current_account: O
     {
         let _ = tray.set_icon_as_template(is_template);
     }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = is_template;
+    }
 
-    let tooltip = match current_account {
+    let tooltip = format_tray_tooltip(config, current_account);
+    let _ = tray.set_tooltip(Some(tooltip));
+}
+
+fn format_tray_tooltip(config: &AppConfig, current_account: Option<&Account>) -> String {
+    let base = match current_account {
         Some(acc) => format!("Antigravity View · {}", acc.email),
         None => "Antigravity View".to_string(),
     };
-    let _ = tray.set_tooltip(Some(tooltip));
+    if !config.menu_bar_quota_enabled {
+        return base;
+    }
+    let metrics = compute_status_bar_metrics(
+        current_account,
+        config.menu_bar_quota_layout,
+        &config.menu_bar_antigravity_metric,
+    );
+    let summary: Vec<String> = metrics
+        .into_iter()
+        .map(|(label, pct)| format!("{label} {}", pct_text(pct)))
+        .collect();
+    if summary.is_empty() {
+        base
+    } else {
+        format!("{base} ({})", summary.join(" · "))
+    }
 }
 
 // MARK: - Metric Computation (mirrors MenuBarController.swift)
@@ -326,7 +360,10 @@ fn render_tray_pixmap(config: &AppConfig, current_account: Option<&Account>) -> 
         [98, 98, 106, 255]
     };
 
-    if !config.menu_bar_quota_enabled {
+    // Windows system tray expects a crisp square icon; quota details are surfaced in tooltip & popover.
+    let square_icon_only = cfg!(target_os = "windows") || !config.menu_bar_quota_enabled;
+
+    if square_icon_only {
         let mut pixmap = Pixmap::new(ICON_SIZE, ICON_SIZE).expect("36x36 pixmap");
         draw_brand_icon(&mut pixmap, 0.0, 0.0, ICON_SIZE as f32, primary_fg);
         let rgba = unpremultiply_rgba(pixmap.data());
