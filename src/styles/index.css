@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --font-rounded: "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  --radius-sm: 8px;
+  --radius-well: 10px;
+  --radius-card: 16px;
+  --radius-lg: 20px;
+
+  --bg-canvas: #F5F6F9;
+  --bg-card: #FFFFFF;
+  --bg-well: #F5F6F9;
+  --bg-hover: rgba(0, 0, 0, 0.04);
+  --bg-pill: rgba(0, 0, 0, 0.06);
+  --border-hairline: rgba(0, 0, 0, 0.085);
+  --text-primary: rgba(0, 0, 0, 0.88);
+  --text-secondary: rgba(0, 0, 0, 0.55);
+  --text-tertiary: rgba(0, 0, 0, 0.36);
+
+  --color-accent: #007AFF;
+  --color-green: #34C759;
+  --color-orange: #FF9500;
+  --color-red: #FF3B30;
+  --color-purple: #AF52DE;
+  --color-teal: #30B0C7;
+  --color-pink: #FF2D55;
+
+  --token-bg-canvas: #F5F6F9;
+  --token-bg-control: #FFFFFF;
+  --token-border: rgba(0, 0, 0, 0.1);
+  --token-heat-0: #EAEFF6;
+  --token-heat-1: #C2D7FA;
+  --token-heat-2: #7FAEF4;
+  --token-heat-3: #3D7FE3;
+  --token-heat-4: #144FC2;
+}
+
+:root[data-theme="dark"] {
+  --bg-canvas: #1C1D21;
+  --bg-card: #28292E;
+  --bg-well: rgba(255, 255, 255, 0.045);
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-pill: rgba(255, 255, 255, 0.08);
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-secondary: rgba(255, 255, 255, 0.58);
+  --text-tertiary: rgba(255, 255, 255, 0.36);
+
+  --token-bg-canvas: #1C212D;
+  --token-bg-control: #282E3C;
+  --token-border: rgba(69, 82, 105, 0.8);
+  --token-heat-0: #262E3E;
+  --token-heat-1: #374968;
+  --token-heat-2: #5878A8;
+  --token-heat-3: #99B7E0;
+  --token-heat-4: #F0F5FC;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-rounded {
+  font-family: var(--font-rounded);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+@keyframes spin-smooth {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.animate-spin-smooth {
+  animation: spin-smooth 0.82s linear infinite;
+}
+
+@keyframes shimmer-sweep {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+.animate-shimmer-sweep {
+  animation: shimmer-sweep 1.35s ease-in-out infinite;
+}
+
+@keyframes pulse-breath {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.78; }
+}
+
+.animate-pulse-breath {
+  animation: pulse-breath 0.9s ease-in-out infinite;
+}

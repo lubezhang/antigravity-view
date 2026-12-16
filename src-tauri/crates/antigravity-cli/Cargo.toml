@@ -1,0 +1,17 @@
+[package]
+name = "antigravity-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "antigravity-view-cli"
+path = "src/main.rs"
+
+[dependencies]
+antigravity-core = { path = "../antigravity-core" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "time", "net"] }
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
