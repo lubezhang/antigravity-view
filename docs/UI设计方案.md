@@ -22,13 +22,13 @@
 ## 二、高保真设计图预览
 
 ### 1. 主界面仪表盘（浅色 · macOS Sequoia）
-![主界面仪表盘设计图](./ui-01-dashboard-light.png)
+![主界面仪表盘设计图](./design/legacy/ui-01-dashboard-light.png)
 
 ### 2. 账号总览 Bento 网格（浅色）
-![账号总览设计图](./ui-02-accounts-light.png)
+![账号总览设计图](./design/legacy/ui-02-accounts-light.png)
 
 ### 3. 深色模式 · 菜单栏弹层 · 桌面悬浮卡片联动
-![深色模式与菜单栏悬浮卡片组合设计图](./ui-03-dark-menubar-floating.png)
+![深色模式与菜单栏悬浮卡片组合设计图](./design/legacy/ui-03-dark-menubar-floating.png)
 
 ---
 

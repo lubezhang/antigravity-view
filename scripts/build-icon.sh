@@ -2,9 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE_IMG="${1:-$ROOT_DIR/Assets/AppIcon-source.png}"
-PREVIEW_OUT="$ROOT_DIR/Assets/AppIcon-preview.png"
-ICNS_OUT="$ROOT_DIR/Assets/AppIcon.icns"
+SOURCE_IMG="${1:-$ROOT_DIR/docs/design/assets/AppIcon-source.png}"
+PREVIEW_OUT="$ROOT_DIR/docs/design/assets/AppIcon-preview.png"
+ICNS_OUT="$ROOT_DIR/docs/design/assets/AppIcon.icns"
 
 if [ ! -f "$SOURCE_IMG" ]; then
     echo "❌ 未找到图标源图: $SOURCE_IMG" >&2

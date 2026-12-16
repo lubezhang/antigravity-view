@@ -154,8 +154,7 @@ antigravity-view/
 │       ├── antigravity-services/        # 全部外部服务、OS Adapter、本地 Server
 │       └── antigravity-cli/             # 独立 CLI 与 Stdio MCP Server
 ├── scripts/                             # 适配 Tauri 2 的打包/安装/发版脚本
-├── Assets/                              # 源设计图与图标资产
-└── docs/                                # 需求、UI 设计与本迁移设计文档
+└── docs/                                # 需求、UI 设计（design/ 含设计图与图标资产）与本迁移设计文档
 ```
 
 ### 2.4 核心 Rust Crates 依赖映射
@@ -501,7 +500,7 @@ pub trait PlatformAdapter: Send + Sync {
 
 ### 9.1 图标、资源与 Sidecar 装配
 
-1. **图标**：复用 `Assets/AppIcon-preview.png`（已具 macOS Sequoia Squircle + 投影）经 `pnpm tauri icon` 生成 `src-tauri/icons/` 整套 `.icns` / `.ico` / PNG，另生成 `tray-template.png`（18×18 / 36×36@2x）用于菜单栏基础图标。
+1. **图标**：复用 `docs/design/assets/AppIcon-preview.png`（已具 macOS Sequoia Squircle + 投影）经 `pnpm tauri icon` 生成 `src-tauri/icons/` 整套 `.icns` / `.ico` / PNG，另生成 `tray-template.png`（18×18 / 36×36@2x）用于菜单栏基础图标。
 2. **资源打包**：`Sources/AntigravityServices/Resources/{cdp/*, cockpit_rehydrate_after_compact.py}` 完整迁至 `src-tauri/resources/`，并在 `tauri.conf.json` 声明 `bundle.resources`。
 3. **Sidecar 编译前置脚本（`scripts/build-sidecar.sh`）**：编译 `cargo build --release -p antigravity-cli --target <triple>`，将产物拷贝为 `src-tauri/binaries/antigravity-view-cli-<triple>`，交由 `tauri build` 自动打入 `.app/Contents/MacOS/antigravity-view-cli`。
 
