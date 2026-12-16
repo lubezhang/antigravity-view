@@ -25,6 +25,7 @@ const ATTRIBUTION_RETENTION_MS: i64 = 8 * 24 * 3600 * 1000;
 const ATTRIBUTION_MAX_GAP_MS: i64 = 45_000;
 const ATTRIBUTION_POLL_INTERVAL: Duration = Duration::from_secs(30);
 
+#[cfg(unix)]
 const HELPER_MARKERS: &[&str] = &[
     "--type=",
     "helper",
@@ -641,6 +642,7 @@ mod tests {
         assert!(enabled_status.script_installed);
 
         let script_path = RehydrateHookService::script_path(Some(&tmp_cfg));
+        assert!(script_path.exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -122,11 +122,11 @@ pub fn toggle_tray_popover(app: &AppHandle) {
         let _ = popover.hide();
     } else {
         #[cfg(target_os = "windows")]
-        let preferred = Position::TrayTopCenter;
+        if popover.move_window(Position::TrayCenter).is_err() {
+            let _ = popover.move_window(Position::BottomRight);
+        }
         #[cfg(not(target_os = "windows"))]
-        let preferred = Position::TrayBottomCenter;
-
-        if popover.move_window(preferred).is_err() {
+        if popover.move_window(Position::TrayBottomCenter).is_err() {
             let _ = popover.move_window(Position::TrayCenter);
         }
         let _ = popover.show();

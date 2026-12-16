@@ -222,7 +222,10 @@ mod tests {
         assert_eq!(reloaded.profiles[0].name, "Work");
 
         let dirs = store.all_registered_directories();
-        assert!(dirs.contains("/tmp/work-profile"));
+        let expected = normalize_lexical_path(Path::new("/tmp/work-profile"))
+            .to_string_lossy()
+            .into_owned();
+        assert!(dirs.contains(&expected));
 
         let _ = fs::remove_dir_all(&dir);
     }
