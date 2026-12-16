@@ -103,7 +103,7 @@ export function MfaVaultPage() {
       className="h-full w-full overflow-y-auto px-6 py-5"
       style={{ backgroundColor: 'var(--bg-canvas)' }}
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4">
+      <div className="flex w-full flex-col gap-4">
         {/* Page Header */}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

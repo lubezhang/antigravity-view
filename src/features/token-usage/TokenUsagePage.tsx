@@ -366,7 +366,7 @@ export function TokenUsagePage() {
       className="h-full w-full overflow-y-auto"
       style={{ backgroundColor: 'var(--token-bg-canvas)' }}
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-6 pt-[18px] pb-8">
+      <div className="flex w-full flex-col px-6 pt-[18px] pb-8">
         {/* Module 1: Filter Toolbar & Data Source Meta */}
         <section className="flex flex-col gap-2.5 pb-[18px]">
           <div className="flex flex-wrap items-end gap-2">

@@ -1340,17 +1340,18 @@ export function AccountEntryCard({
 
     const renderRowFamilyCol = (family: QuotaFamilySection | undefined, slotKey: string) => {
       if (!family) {
-        return <div key={slotKey} className="min-h-[66px] min-w-[152px] flex-1" />;
+        return <div key={slotKey} className="min-h-[66px] min-w-0 w-full" />;
       }
+      const visibleWindows = family.windows.slice(0, 2);
       return (
         <ShimmerOverlay
           key={family.id}
           active={isRefreshing}
           rounded="rounded-[9px]"
-          className="min-w-[152px] flex-1"
+          className="min-w-0 w-full"
         >
           <div
-            className="flex min-h-[66px] flex-col justify-between gap-1 rounded-[9px] border px-2.5 py-1.5"
+            className="flex min-h-[66px] w-full flex-col justify-between gap-1 rounded-[9px] border px-2.5 py-1.5"
             style={{
               backgroundColor: 'var(--bg-well)',
               borderColor: 'var(--border-hairline)',
@@ -1369,8 +1370,12 @@ export function AccountEntryCard({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              {family.windows.slice(0, 2).map((w) => {
+            <div
+              className={`grid w-full gap-3 ${
+                visibleWindows.length <= 1 ? 'grid-cols-1' : 'grid-cols-2'
+              }`}
+            >
+              {visibleWindows.map((w) => {
                 const weekly = isWeeklyWindow(w.period, w.id);
                 const resetText = formatResetCompact(w.reset_time);
                 const tooltip = formatResetTooltip(w.reset_time) ?? '';
@@ -1409,13 +1414,15 @@ export function AccountEntryCard({
       );
     };
 
+    const listColCount = 2 + extraFamilies.length;
+
     return (
       <>
         <div
           onMouseEnter={() => setHovering(true)}
           onMouseLeave={() => setHovering(false)}
           onContextMenu={handleContextMenu}
-          className="flex items-center gap-3 rounded-[var(--radius-card)] px-3.5 py-2.5 transition-all duration-150"
+          className="flex w-full items-center gap-3 rounded-[var(--radius-card)] px-3.5 py-2.5 transition-all duration-150"
           style={cardSurfaceStyle}
         >
           <div className="flex w-[18px] shrink-0 items-center justify-center">
@@ -1424,7 +1431,7 @@ export function AccountEntryCard({
 
           <AccountAvatar email={account.email} size={32} />
 
-          <div className="flex min-w-[210px] max-w-[290px] flex-col gap-1">
+          <div className="flex w-[240px] shrink-0 flex-col gap-1">
             <div className="flex items-center gap-1.5">
               <span
                 className="truncate text-[13px] font-medium"
@@ -1452,10 +1459,17 @@ export function AccountEntryCard({
             />
           </div>
 
-          <div className="flex min-w-[300px] flex-1 items-center gap-2">
+          <div
+            className="grid min-w-0 flex-1 items-center gap-2"
+            style={
+              families.length > 0
+                ? { gridTemplateColumns: `repeat(${listColCount}, minmax(0, 1fr))` }
+                : undefined
+            }
+          >
             {families.length === 0 ? (
               overall != null ? (
-                <div className="flex w-[160px] flex-col gap-1">
+                <div className="flex w-full max-w-[260px] flex-col gap-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span style={{ color: 'var(--text-secondary)' }}>综合</span>
                     <span
