@@ -37,7 +37,7 @@ import {
   formatPercent,
   formatUsd,
 } from '@/lib/format';
-import { SpinnerIcon } from '@/components/ui/Primitives';
+import { GlassSelect, SpinnerIcon, type GlassSelectOption } from '@/components/ui/Primitives';
 import { PaidAccountRunwaySection } from './PaidAccountRunwaySection';
 import { DailyTrendCanvas } from './DailyTrendCanvas';
 import { HeatmapCanvas } from './HeatmapCanvas';
@@ -362,11 +362,8 @@ export function TokenUsagePage() {
   }, [report.sessionTypeRows]);
 
   return (
-    <div
-      className="h-full w-full overflow-y-auto"
-      style={{ backgroundColor: 'var(--token-bg-canvas)' }}
-    >
-      <div className="flex w-full flex-col px-6 pt-[18px] pb-8">
+    <div className="h-full w-full overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-6 pt-[66px] pb-8">
         {/* Module 1: Filter Toolbar & Data Source Meta */}
         <section className="flex flex-col gap-2.5 pb-[18px]">
           <div className="flex flex-wrap items-end gap-2">
@@ -374,59 +371,51 @@ export function TokenUsagePage() {
             <FilterSelect
               label="时间范围"
               value={filter.timeRange}
-              width="w-[108px]"
+              width="w-[116px]"
+              options={TIME_RANGE_OPTIONS}
               onChange={(v) => updateFilter({ timeRange: v as TokenTimeRange })}
-            >
-              {TIME_RANGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </FilterSelect>
+            />
 
             {/* Session Type */}
             <FilterSelect
               label="会话类型"
               value={filter.sessionType}
-              width="w-[110px]"
+              width="w-[118px]"
+              options={SESSION_TYPE_OPTIONS}
               onChange={(v) => updateFilter({ sessionType: v as TokenSessionTypeFilter })}
-            >
-              {SESSION_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </FilterSelect>
+            />
 
             {/* Model Dropdown */}
             <FilterSelect
               label="模型"
               value={filter.modelId ?? ''}
-              width="w-[158px]"
+              width="w-[168px]"
+              menuMinWidth={210}
+              options={[
+                { value: '', label: '全部模型' },
+                ...report.availableModels.map((mid) => ({
+                  value: mid,
+                  label: getModelDisplayName(mid),
+                })),
+              ]}
               onChange={(v) => updateFilter({ modelId: v || undefined })}
-            >
-              <option value="">全部模型</option>
-              {report.availableModels.map((mid) => (
-                <option key={mid} value={mid}>
-                  {getModelDisplayName(mid)}
-                </option>
-              ))}
-            </FilterSelect>
+            />
 
             {/* Workspace Dropdown */}
             <FilterSelect
               label="工作区"
               value={filter.workspaceName ?? ''}
-              width="w-[158px]"
+              width="w-[168px]"
+              menuMinWidth={210}
+              options={[
+                { value: '', label: '全部工作区' },
+                ...report.availableWorkspaces.map((ws) => ({
+                  value: ws,
+                  label: ws,
+                })),
+              ]}
               onChange={(v) => updateFilter({ workspaceName: v || undefined })}
-            >
-              <option value="">全部工作区</option>
-              {report.availableWorkspaces.map((ws) => (
-                <option key={ws} value={ws}>
-                  {ws}
-                </option>
-              ))}
-            </FilterSelect>
+            />
 
             {/* Include Cache Switch */}
             <div className="flex flex-col gap-1">
@@ -483,7 +472,7 @@ export function TokenUsagePage() {
                   value={filter.searchText}
                   onChange={(e) => updateFilter({ searchText: e.target.value })}
                   placeholder="搜索会话、工作区、模型、路径..."
-                  className="w-full bg-transparent text-[12px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
+                  className="w-full bg-transparent text-[12px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:outline-none"
                 />
                 {filter.searchText && (
                   <button
@@ -1417,30 +1406,30 @@ function FilterSelect({
   label,
   value,
   width,
+  menuMinWidth,
+  options,
   onChange,
-  children,
 }: {
   label: string;
   value: string;
   width: string;
+  menuMinWidth?: number;
+  options: readonly GlassSelectOption[];
   onChange: (value: string) => void;
-  children: React.ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1">
       <span className="text-[10.5px] font-medium text-[var(--text-secondary)]">{label}</span>
-      <select
+      <GlassSelect
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`h-[30px] rounded-[7px] border px-2 text-[12px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)] ${width}`}
-        style={{
-          backgroundColor: 'var(--token-bg-control)',
-          borderColor: 'var(--token-border)',
-        }}
-      >
-        {children}
-      </select>
-    </label>
+        options={options}
+        onChange={onChange}
+        ariaLabel={label}
+        size="sm"
+        className={width}
+        menuMinWidth={menuMinWidth}
+      />
+    </div>
   );
 }
 

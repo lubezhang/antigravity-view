@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppStore } from '@/stores/appStore';
-import { Modal, SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
+import { GlassSelect, Modal, SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
 import { copyToClipboard } from '@/features/accounts/AccountEntryCard';
 
 export interface AddAccountModalProps {
@@ -275,23 +275,20 @@ export function AddAccountModal({ open, onClose }: AddAccountModalProps) {
                   <Globe size={13} />
                   授权浏览器
                 </span>
-                <select
+                <GlassSelect
+                  ariaLabel="授权浏览器"
+                  size="sm"
+                  className="min-w-[180px]"
                   value={selectedBrowser}
-                  onChange={(e) => setSelectedBrowser(e.target.value)}
-                  className="rounded-[7px] border px-2.5 py-1 text-[12px] outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-well)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <option value="">系统默认浏览器</option>
-                  {installedBrowsers.map((b) => (
-                    <option key={b.id} value={b.appPath}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: '系统默认浏览器' },
+                    ...installedBrowsers.map((b) => ({
+                      value: b.appPath,
+                      label: b.name,
+                    })),
+                  ]}
+                  onChange={setSelectedBrowser}
+                />
               </div>
             )}
 

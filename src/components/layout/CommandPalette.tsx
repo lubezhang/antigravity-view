@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Activity,
   Gauge,
   KeyRound,
   PlusCircle,
@@ -9,12 +8,11 @@ import {
   Repeat2,
   Search,
   Settings,
-  ShieldCheck,
   Sparkles,
   UserCircle2,
-  Users,
 } from 'lucide-react';
-import { useAppStore, type NavSection } from '@/stores/appStore';
+import { useAppStore } from '@/stores/appStore';
+import { NAV_ITEMS } from '@/components/layout/navConfig';
 import { getQuotaColorVar, normalizeTier } from '@/lib/format';
 import { KeyCap } from '@/components/ui/Primitives';
 import { TierBadge } from '@/components/ui/TierBadge';
@@ -203,54 +201,25 @@ export function CommandPalette() {
       },
     );
 
-    // 3. 页面
-    const navItems: Array<{
-      sec: NavSection;
-      title: string;
-      trailing: string;
-      icon: ReactNode;
-      keywords: string;
-    }> = [
-      {
-        sec: 'accounts',
-        title: '前往 账号总览',
-        trailing: '⌘1',
-        icon: <Users size={15} strokeWidth={2} />,
-        keywords: 'accounts 账号 总览',
-      },
-      {
-        sec: 'tokenUsage',
-        title: '前往 Token 用量',
-        trailing: '⌘2',
-        icon: <Activity size={15} strokeWidth={2} />,
-        keywords: 'token usage analytics runway 用量 续航 统计',
-      },
-      {
-        sec: 'speedTest',
-        title: '前往 模型测速',
-        trailing: '⌘3',
-        icon: <Gauge size={15} strokeWidth={2} />,
-        keywords: 'speedtest gemini latency 测速',
-      },
-      {
-        sec: 'mfaVault',
-        title: '前往 2FA 保险库',
-        trailing: '⌘4',
-        icon: <ShieldCheck size={15} strokeWidth={2} />,
-        keywords: 'mfa 2fa totp vault 验证码 保险库',
-      },
-    ];
+    // 3. 页面 (derived from NAV_ITEMS so shortcuts ⌘1..⌘5 always match Sidebar)
+    const navKeywords: Record<string, string> = {
+      dashboard: 'dashboard overview home 仪表盘 首页 星图',
+      accounts: 'accounts 账号 总览',
+      tokenUsage: 'token usage analytics runway 用量 续航 统计',
+      speedTest: 'speedtest gemini latency 测速',
+      mfaVault: 'mfa 2fa totp vault 验证码 保险库',
+    };
 
-    for (const nav of navItems) {
+    for (const nav of NAV_ITEMS) {
       items.push({
-        id: `nav-${nav.sec}`,
-        icon: nav.icon,
-        iconColorVar: 'var(--color-accent)',
-        title: nav.title,
-        trailing: nav.trailing,
+        id: `nav-${nav.id}`,
+        icon: createElement(nav.icon, { size: 15, strokeWidth: 2 }),
+        iconColorVar: nav.tint,
+        title: `前往 ${nav.title}`,
+        trailing: nav.shortcut,
         group: '页面',
-        keywords: nav.keywords,
-        run: () => setSelectedSection(nav.sec),
+        keywords: `${nav.title} ${nav.subtitle} ${navKeywords[nav.id] ?? ''}`,
+        run: () => setSelectedSection(nav.id),
       });
     }
 
@@ -374,12 +343,10 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="命令面板"
-        className="flex w-[600px] max-w-[92vw] flex-col overflow-hidden rounded-[16px] border"
+        className="glass-strong animate-island-in flex w-[600px] max-w-[92vw] flex-col overflow-hidden rounded-[18px] border"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-card) 94%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--text-primary) 12%, transparent)',
-          backdropFilter: 'blur(24px)',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.14)',
+          borderColor: 'var(--border-strong)',
+          boxShadow: 'var(--shadow-pop)',
         }}
       >
         {/* Search Input Row */}
@@ -391,7 +358,7 @@ export function CommandPalette() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索账号、页面或操作…"
-            className="min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-[var(--text-tertiary)]"
+            className="min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
           <KeyCap>esc</KeyCap>

@@ -377,55 +377,58 @@ function windowShortTitle(group: string, w: QuotaSummaryWindow): string {
 }
 
 /**
- * Up to 3 representative hero quota items (Claude 5h, Gemini 5h, Weekly).
+ * Representative hero quota items sorted strictly by:
+ * 1) Model family (Gemini -> Claude -> Carbon -> Other)
+ * 2) Period within each family (5h windows before weekly windows)
  */
 export function getHeroQuotaItems(account: Account, nowMs = Date.now()): HeroQuotaItem[] {
   const ws = getEffectiveQuotaWindows(account, nowMs);
   if (ws.length > 0) {
-    const picked: HeroQuotaItem[] = [];
-    const usedIds = new Set<string>();
-
-    const appendFirst = (
-      pred: (item: { group: string; window: QuotaSummaryWindow }) => boolean,
-      customTitle?: string,
-    ) => {
-      const match = ws.find((item) => !usedIds.has(item.window.id) && pred(item));
-      if (match) {
-        usedIds.add(match.window.id);
-        picked.push({
-          id: match.window.id,
-          title: customTitle ?? windowShortTitle(match.group, match.window),
-          percent: match.window.percentage,
-          resetTime: match.window.reset_time,
-          isWeekly: isWeeklyWindow(match.window.period, match.window.id),
-        });
-      }
+    const familyRank = (group: string, id: string): number => {
+      const lower = `${group} ${id}`.toLowerCase();
+      if (lower.includes('gemini')) return 0;
+      if (lower.includes('claude')) return 1;
+      if (lower.includes('carbon')) return 2;
+      return 3;
     };
 
-    appendFirst(
-      (x) =>
-        `${x.group} ${x.window.id}`.toLowerCase().includes('claude') &&
-        !isWeeklyWindow(x.window.period, x.window.id),
-      'Claude 5h',
-    );
-    appendFirst(
-      (x) =>
-        `${x.group} ${x.window.id}`.toLowerCase().includes('gemini') &&
-        !isWeeklyWindow(x.window.period, x.window.id),
-      'Gemini 5h',
-    );
-    appendFirst((x) => isWeeklyWindow(x.window.period, x.window.id));
+    const sorted = ws
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const fa = familyRank(a.item.group, a.item.window.id);
+        const fb = familyRank(b.item.group, b.item.window.id);
+        if (fa !== fb) return fa - fb;
 
-    for (const item of ws) {
-      if (picked.length >= 3) break;
+        const wa = isWeeklyWindow(a.item.window.period, a.item.window.id) ? 1 : 0;
+        const wb = isWeeklyWindow(b.item.window.period, b.item.window.id) ? 1 : 0;
+        if (wa !== wb) return wa - wb;
+
+        const pa = windowPeriodSortRank(a.item.window.period, a.item.window.id);
+        const pb = windowPeriodSortRank(b.item.window.period, b.item.window.id);
+        if (pa !== pb) return pa - pb;
+
+        return a.idx - b.idx;
+      });
+
+    const picked: HeroQuotaItem[] = [];
+    const usedIds = new Set<string>();
+    for (const { item } of sorted) {
+      if (picked.length >= 4) break;
       if (usedIds.has(item.window.id)) continue;
       usedIds.add(item.window.id);
+      const weekly = isWeeklyWindow(item.window.period, item.window.id);
+      const lower = `${item.group} ${item.window.id}`.toLowerCase();
+      let title = windowShortTitle(item.group, item.window);
+      if (!weekly) {
+        if (lower.includes('gemini')) title = 'Gemini 5h';
+        else if (lower.includes('claude')) title = 'Claude 5h';
+      }
       picked.push({
         id: item.window.id,
-        title: windowShortTitle(item.group, item.window),
+        title,
         percent: item.window.percentage,
         resetTime: item.window.reset_time,
-        isWeekly: isWeeklyWindow(item.window.period, item.window.id),
+        isWeekly: weekly,
       });
     }
     return picked;
@@ -433,7 +436,15 @@ export function getHeroQuotaItems(account: Account, nowMs = Date.now()): HeroQuo
 
   const q = projectEffectiveQuota(account.quota, nowMs);
   if (!q || q.models.length === 0) return [];
-  return q.models.slice(0, 3).map((m) => ({
+  const sortedModels = [...q.models].sort((a, b) => {
+    const fa = a.name.toLowerCase().includes('gemini') ? 0 : a.name.toLowerCase().includes('claude') ? 1 : 2;
+    const fb = b.name.toLowerCase().includes('gemini') ? 0 : b.name.toLowerCase().includes('claude') ? 1 : 2;
+    if (fa !== fb) return fa - fb;
+    const wa = a.name.toLowerCase().includes('week') ? 1 : 0;
+    const wb = b.name.toLowerCase().includes('week') ? 1 : 0;
+    return wa - wb;
+  });
+  return sortedModels.slice(0, 4).map((m) => ({
     id: m.name,
     title: m.display_name || m.name,
     percent: m.percentage,
@@ -954,6 +965,7 @@ export function AccountEntryCard({
     account.notes?.trim() || account.two_factor_secret?.trim() || account.phone_number?.trim(),
   );
 
+  const isLowQuota = !isCurrent && overall != null && overall < 25;
   const highlightActive = isCurrent || isSelected || isRefreshing || justRefreshed;
   const highlightTint = isSelected
     ? 'var(--color-accent)'
@@ -996,13 +1008,12 @@ export function AccountEntryCard({
       <div
         role="menu"
         onMouseDown={(e) => e.stopPropagation()}
-        className="fixed z-[70] w-[212px] rounded-[11px] border p-1.5 backdrop-blur-xl select-none"
+        className="glass-strong animate-badge-pop fixed z-[70] w-[212px] rounded-[12px] border p-1.5 select-none"
         style={{
           left: ctxPos.x,
           top: ctxPos.y,
-          backgroundColor: 'color-mix(in srgb, var(--bg-card) 94%, transparent)',
-          borderColor: 'var(--border-hairline)',
-          boxShadow: '0 14px 36px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.1)',
+          borderColor: 'var(--border-strong)',
+          boxShadow: 'var(--shadow-pop)',
           color: 'var(--text-primary)',
         }}
       >
@@ -1153,15 +1164,27 @@ export function AccountEntryCard({
 
   const cardSurfaceStyle: React.CSSProperties = {
     backgroundColor: 'var(--bg-card)',
+    backdropFilter: 'saturate(165%) blur(20px)',
+    WebkitBackdropFilter: 'saturate(165%) blur(20px)',
     borderColor: highlightActive
-      ? `color-mix(in srgb, ${highlightTint} 72%, transparent)`
+      ? `color-mix(in srgb, ${highlightTint} 68%, transparent)`
+      : isLowQuota
+        ? 'color-mix(in srgb, var(--color-orange) 42%, var(--border-hairline))'
+        : hovering
+          ? 'var(--border-strong)'
+          : 'var(--border-hairline)',
+    borderWidth: highlightActive ? 1.25 : 1,
+    boxShadow: highlightActive
+      ? `inset 0 1px 0 var(--highlight-top), 0 14px 34px -16px color-mix(in srgb, ${highlightTint} 45%, rgba(0,0,0,0.65)), 0 0 0 0.5px color-mix(in srgb, ${highlightTint} 35%, transparent)`
       : hovering
-        ? 'color-mix(in srgb, var(--text-primary) 16%, transparent)'
-        : 'var(--border-hairline)',
-    borderWidth: highlightActive ? 1.5 : 1,
-    boxShadow: hovering
-      ? '0 8px 22px rgba(0, 0, 0, 0.08)'
-      : '0 2px 8px rgba(0, 0, 0, 0.035)',
+        ? 'var(--shadow-card-hover)'
+        : 'var(--shadow-card)',
+    transform: hovering ? 'translateY(-2px)' : undefined,
+    ['--spot-color' as string]: highlightActive
+      ? highlightTint
+      : isLowQuota
+        ? 'var(--color-orange)'
+        : '#6284FF',
   };
 
   // --------------------------------------------------------------------------
@@ -1419,10 +1442,11 @@ export function AccountEntryCard({
     return (
       <>
         <div
+          data-spotlight
           onMouseEnter={() => setHovering(true)}
           onMouseLeave={() => setHovering(false)}
           onContextMenu={handleContextMenu}
-          className="flex w-full items-center gap-3 rounded-[var(--radius-card)] px-3.5 py-2.5 transition-all duration-150"
+          className="flex w-full items-center gap-3 rounded-[var(--radius-card)] px-3.5 py-2.5 transition-all duration-250"
           style={cardSurfaceStyle}
         >
           <div className="flex w-[18px] shrink-0 items-center justify-center">
@@ -1535,10 +1559,11 @@ export function AccountEntryCard({
   return (
     <>
       <div
+        data-spotlight
         onMouseEnter={() => setHovering(true)}
         onMouseLeave={() => setHovering(false)}
         onContextMenu={handleContextMenu}
-        className="flex flex-col gap-3 rounded-[var(--radius-card)] p-[15px] transition-all duration-150"
+        className="flex flex-col gap-3 rounded-[var(--radius-card)] p-[15px] transition-all duration-250"
         style={cardSurfaceStyle}
       >
         {/* Section 1: Identity Header */}

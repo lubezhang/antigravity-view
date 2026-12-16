@@ -29,13 +29,7 @@ export function IdleKeepAliveCard() {
   const progressPct = Math.min(100, Math.max(0, (elapsed / Math.max(1, total)) * 100));
 
   return (
-    <div
-      className="flex flex-col gap-3 rounded-[var(--radius-card)] border p-[15px]"
-      style={{
-        backgroundColor: 'var(--bg-card)',
-        borderColor: 'var(--border-hairline)',
-      }}
-    >
+    <div data-spotlight className="liquid-card flex flex-col gap-3 p-[16px]">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -43,6 +37,27 @@ export function IdleKeepAliveCard() {
           <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
             第 3 层 · 长思考静默保活探测（按需）
           </h3>
+          {/* Live ECG Heartbeat Sparkline */}
+          <svg
+            width={68}
+            height={18}
+            viewBox="0 0 68 18"
+            className="hidden shrink-0 sm:block"
+            aria-hidden="true"
+          >
+            <path
+              d="M0 9 L14 9 L19 9 L23 3 L27 15 L31 6 L35 9 L68 9"
+              fill="none"
+              stroke={isRunning ? 'var(--color-teal)' : result?.survived ? 'var(--color-green)' : 'var(--color-purple)'}
+              strokeWidth={1.6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={isRunning ? 'animate-ecg-flow' : 'opacity-65'}
+              style={{
+                filter: isRunning ? 'drop-shadow(0 0 5px var(--color-teal))' : undefined,
+              }}
+            />
+          </svg>
         </div>
 
         {isRunning ? (

@@ -39,13 +39,13 @@ function extractHeroQuotaItems(account: Account): HeroQuotaItem[] {
     }
     return null;
   };
-  const claude5h = findWin((id, p) => id.includes('claude') && p === '5h');
-  if (claude5h) {
-    items.push({ id: claude5h.id, title: 'Claude 5h', percent: claude5h.percentage, isWeekly: false });
-  }
   const gemini5h = findWin((id, p) => id.includes('gemini') && p === '5h');
   if (gemini5h) {
     items.push({ id: gemini5h.id, title: 'Gemini 5h', percent: gemini5h.percentage, isWeekly: false });
+  }
+  const claude5h = findWin((id, p) => id.includes('claude') && p === '5h');
+  if (claude5h) {
+    items.push({ id: claude5h.id, title: 'Claude 5h', percent: claude5h.percentage, isWeekly: false });
   }
   const weekly =
     findWin((id, p) => id.includes('gemini') && p === 'weekly') ??
@@ -179,11 +179,10 @@ export function TrayPopover() {
 
   return (
     <div
-      className="flex h-[440px] w-[330px] flex-col overflow-hidden rounded-[14px] border"
+      className="glass-strong flex h-[440px] w-[330px] flex-col overflow-hidden rounded-[16px] border"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--bg-card) 84%, transparent)',
-        borderColor: 'var(--border-hairline)',
-        backdropFilter: 'blur(22px)',
+        borderColor: 'var(--border-strong)',
+        boxShadow: 'var(--shadow-pop)',
       }}
     >
       {/* Current Account Hero */}
@@ -379,12 +378,7 @@ export function TrayPopover() {
         <button
           type="button"
           onClick={() => void ipc.showMainWindow()}
-          className="rounded-[7px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderColor: 'var(--border-hairline)',
-            color: 'var(--text-primary)',
-          }}
+          className="btn-bezel rounded-[8px] px-2.5 py-1 text-[11.5px] font-medium"
         >
           主窗口
         </button>

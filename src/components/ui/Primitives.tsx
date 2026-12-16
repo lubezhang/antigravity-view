@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Info,
   RefreshCw,
@@ -122,6 +123,8 @@ export function StatusDot({
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
+  title?: string;
+  ariaLabel?: string;
   icon?: ReactNode;
   badge?: string | number;
   disabled?: boolean;
@@ -150,6 +153,32 @@ export function SegmentedControl<T extends string>({
   className = '',
 }: SegmentedControlProps<T>) {
   const groupRef = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const measureThumb = useCallback(() => {
+    const container = groupRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]');
+    if (!activeBtn) return;
+    setThumb({
+      left: activeBtn.offsetLeft,
+      width: activeBtn.offsetWidth,
+      ready: true,
+    });
+  }, []);
+
+  useEffect(() => {
+    measureThumb();
+    const container = groupRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measureThumb());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [value, options.length, measureThumb]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -175,14 +204,31 @@ export function SegmentedControl<T extends string>({
       ref={groupRef}
       role="radiogroup"
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-[2px] rounded-[9px] border p-[2px] select-none ${
+      className={`relative inline-flex items-center gap-[2px] rounded-[10px] border p-[2.5px] select-none ${
         fullWidth ? 'flex w-full' : ''
       } ${className}`.trim()}
       style={{
-        backgroundColor: 'var(--bg-pill)',
+        backgroundColor: 'var(--bg-well)',
         borderColor: 'var(--border-hairline)',
       }}
     >
+      {/* Smooth sliding Liquid Glass thumb */}
+      {thumb.ready && thumb.width > 0 && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[2.5px] bottom-[2.5px] rounded-[7.5px]"
+          style={{
+            left: 0,
+            width: thumb.width,
+            transform: `translateX(${thumb.left}px)`,
+            transition: 'transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring)',
+            backgroundColor: 'var(--bg-elevated)',
+            boxShadow:
+              '0 2px 8px -2px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--highlight-top), 0 0 0 0.5px var(--border-strong)',
+          }}
+        />
+      )}
+
       {options.map((opt, idx) => {
         const active = opt.value === value;
         return (
@@ -191,33 +237,27 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            aria-label={opt.ariaLabel ?? (opt.label || opt.title)}
+            title={opt.title ?? (opt.label || undefined)}
             disabled={opt.disabled}
             tabIndex={active ? 0 : -1}
             onClick={() => !opt.disabled && onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] font-medium whitespace-nowrap transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-40 ${buttonPadding} ${
+            className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-[7.5px] font-medium whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-40 ${buttonPadding} ${
               fullWidth ? 'flex-1' : ''
             }`.trim()}
-            style={
-              active
-                ? {
-                    backgroundColor: 'var(--bg-card)',
-                    color: 'var(--text-primary)',
-                    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--border-hairline)',
-                  }
-                : {
-                    color: 'var(--text-secondary)',
-                  }
-            }
+            style={{
+              color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+            }}
           >
             {opt.icon && <span className="inline-flex shrink-0 items-center">{opt.icon}</span>}
             <span>{opt.label}</span>
             {opt.badge !== undefined && (
               <span
-                className="tabular-nums rounded-full px-1.5 py-[0.5px] text-[10px] font-semibold"
+                className="tabular-nums rounded-full px-1.5 py-[0.5px] text-[10px] font-semibold transition-colors"
                 style={{
                   backgroundColor: active
-                    ? 'color-mix(in srgb, var(--color-accent) 14%, transparent)'
+                    ? 'color-mix(in srgb, var(--color-accent) 18%, transparent)'
                     : 'var(--bg-hover)',
                   color: active ? 'var(--color-accent)' : 'var(--text-secondary)',
                 }}
@@ -348,8 +388,13 @@ export function Modal({
     const raf = requestAnimationFrame(() => {
       const container = dialogRef.current;
       if (!container) return;
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      const firstTarget = focusables[0] ?? container;
+      const bodyEl = container.querySelector<HTMLElement>('[data-modal-body]');
+      const bodyFocusables = bodyEl
+        ? Array.from(bodyEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        : [];
+      const allFocusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .filter((el) => !el.hasAttribute('data-modal-close'));
+      const firstTarget = bodyFocusables[0] ?? allFocusables[0] ?? container;
       firstTarget.focus({ preventScroll: true });
     });
 
@@ -433,13 +478,13 @@ export function Modal({
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={subtitle ? subtitleId : undefined}
         tabIndex={-1}
-        className={`flex max-h-[86vh] w-full flex-col overflow-hidden rounded-[var(--radius-card)] border outline-none transition-[transform,opacity] duration-180 ease-out ${
+        className={`glass-strong flex max-h-[86vh] w-full flex-col overflow-hidden rounded-[18px] border outline-none transition-[transform,opacity] duration-250 ${
           MODAL_SIZE_CLASS[size]
-        } ${visible ? 'scale-100 opacity-100' : 'scale-[0.96] opacity-0'} ${className}`.trim()}
+        } ${visible ? 'scale-100 opacity-100' : 'translate-y-2 scale-[0.95] opacity-0'} ${className}`.trim()}
         style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-hairline)',
-          boxShadow: '0 22px 60px rgba(0, 0, 0, 0.24), 0 4px 16px rgba(0, 0, 0, 0.12)',
+          transitionTimingFunction: 'var(--ease-spring)',
+          borderColor: 'var(--border-strong)',
+          boxShadow: 'var(--shadow-pop)',
         }}
       >
         {hasHeader && (
@@ -473,6 +518,7 @@ export function Modal({
               {showCloseButton && (
                 <button
                   type="button"
+                  data-modal-close=""
                   onClick={onClose}
                   aria-label="关闭窗口"
                   className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition-colors duration-150 hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
@@ -485,7 +531,10 @@ export function Modal({
           </div>
         )}
 
-        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 ${bodyClassName}`.trim()}>
+        <div
+          data-modal-body=""
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 ${bodyClassName}`.trim()}
+        >
           {children}
         </div>
 
@@ -802,5 +851,322 @@ export function CopyButton({
     >
       {iconNode}
     </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// GlassSelect (Liquid Glass Custom Dropdown replacing native WKWebView <select>)
+// ---------------------------------------------------------------------------
+
+export interface GlassSelectOption<T extends string = string> {
+  value: T;
+  label: string;
+  description?: string;
+  disabled?: boolean;
+}
+
+export interface GlassSelectProps<T extends string = string> {
+  value: T;
+  options: readonly GlassSelectOption<T>[];
+  onChange: (value: T) => void;
+  placeholder?: string;
+  leadingIcon?: ReactNode;
+  size?: 'xs' | 'sm' | 'md';
+  highlighted?: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
+  title?: string;
+  className?: string;
+  menuMinWidth?: number;
+}
+
+interface MenuPlacement {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+  direction: 'down' | 'up';
+}
+
+export function GlassSelect<T extends string = string>({
+  value,
+  options,
+  onChange,
+  placeholder = '请选择',
+  leadingIcon,
+  size = 'sm',
+  highlighted = false,
+  disabled = false,
+  ariaLabel,
+  title,
+  className = '',
+  menuMinWidth,
+}: GlassSelectProps<T>) {
+  const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
+  const [activeIdx, setActiveIdx] = useState<number>(-1);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
+
+  const selectedIndex = options.findIndex((o) => o.value === value);
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
+
+  const computePlacement = useCallback((): MenuPlacement | null => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return null;
+    const rect = el.getBoundingClientRect();
+    const width = Math.min(window.innerWidth - 16, Math.max(rect.width, menuMinWidth ?? 148));
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < 200 && spaceAbove > spaceBelow;
+
+    if (openUp) {
+      return {
+        left,
+        width,
+        bottom: window.innerHeight - rect.top + 6,
+        maxHeight: Math.max(120, Math.min(280, spaceAbove - 4)),
+        direction: 'up',
+      };
+    }
+    return {
+      left,
+      width,
+      top: rect.bottom + 6,
+      maxHeight: Math.max(120, Math.min(280, spaceBelow - 4)),
+      direction: 'down',
+    };
+  }, [menuMinWidth]);
+
+  const openMenu = useCallback(() => {
+    if (disabled) return;
+    const nextPlacement = computePlacement();
+    if (!nextPlacement) return;
+    setPlacement(nextPlacement);
+    setActiveIdx(selectedIndex >= 0 ? selectedIndex : 0);
+    setOpen(true);
+  }, [disabled, computePlacement, selectedIndex]);
+
+  const closeMenu = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) {
+      requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onMouseDown = (e: globalThis.MouseEvent) => {
+      const target = e.target as Node | null;
+      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      closeMenu(false);
+    };
+
+    const onScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && menuRef.current?.contains(target)) return;
+      closeMenu(false);
+    };
+
+    const onResize = () => {
+      const p = computePlacement();
+      if (p) setPlacement(p);
+      else closeMenu(false);
+    };
+
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu(true);
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const dir = e.key === 'ArrowDown' ? 1 : -1;
+        const len = options.length;
+        if (len === 0) return;
+        setActiveIdx((prev) => {
+          const base = prev < 0 ? 0 : prev;
+          for (let step = 1; step <= len; step += 1) {
+            const idx = (base + dir * step + len) % len;
+            if (!options[idx]?.disabled) return idx;
+          }
+          return base;
+        });
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        const opt = options[activeIdx];
+        if (opt && !opt.disabled) {
+          onChange(opt.value);
+          closeMenu(true);
+        }
+      }
+    };
+
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open, options, activeIdx, onChange, closeMenu, computePlacement]);
+
+  // Keep active option visible inside scrollable menu
+  useEffect(() => {
+    if (!open || activeIdx < 0) return;
+    const item = menuRef.current?.querySelector<HTMLElement>(`[data-opt-idx="${activeIdx}"]`);
+    item?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIdx]);
+
+  const sizeClass =
+    size === 'xs'
+      ? 'h-[26px] rounded-[7px] px-2 text-[11.5px] gap-1.5'
+      : size === 'md'
+        ? 'h-[34px] rounded-[10px] px-3 text-[12.5px] gap-2'
+        : 'h-[30px] rounded-[9px] px-2.5 text-[12px] gap-1.5';
+
+  const handleTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      openMenu();
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-controls={open ? listboxId : undefined}
+        aria-label={ariaLabel}
+        title={title ?? selectedOption?.label}
+        disabled={disabled}
+        onClick={() => (open ? closeMenu(false) : openMenu())}
+        onKeyDown={handleTriggerKeyDown}
+        className={`group inline-flex items-center justify-between border font-medium transition-all duration-200 select-none hover:border-[var(--border-strong)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 ${sizeClass} ${className}`.trim()}
+        style={{
+          backgroundColor: open ? 'var(--bg-elevated)' : 'var(--bg-card)',
+          backdropFilter: 'saturate(160%) blur(16px)',
+          WebkitBackdropFilter: 'saturate(160%) blur(16px)',
+          borderColor: open
+            ? 'color-mix(in srgb, var(--color-accent) 58%, var(--border-strong))'
+            : highlighted
+              ? 'color-mix(in srgb, var(--color-accent) 46%, var(--border-hairline))'
+              : 'var(--border-hairline)',
+          color: highlighted ? 'var(--color-accent)' : 'var(--text-primary)',
+          boxShadow: open
+            ? 'inset 0 1px 0 var(--highlight-top), 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent)'
+            : 'inset 0 1px 0 var(--highlight-top), 0 2px 6px -2px rgba(0,0,0,0.16)',
+        }}
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          {leadingIcon && <span className="inline-flex shrink-0 items-center">{leadingIcon}</span>}
+          <span className="truncate text-left">
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
+        </span>
+        <ChevronDown
+          size={size === 'xs' ? 12 : 13.5}
+          strokeWidth={2.1}
+          className="shrink-0 transition-transform duration-200"
+          style={{
+            color: open || highlighted ? 'var(--color-accent)' : 'var(--text-tertiary)',
+            transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+          }}
+        />
+      </button>
+
+      {open && placement && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={listboxId}
+            role="listbox"
+            aria-label={ariaLabel}
+            className="glass-strong animate-badge-pop fixed z-[90] overflow-y-auto overscroll-contain rounded-[12px] border p-1.5 select-none"
+            style={{
+              left: placement.left,
+              width: placement.width,
+              top: placement.top,
+              bottom: placement.bottom,
+              maxHeight: placement.maxHeight,
+              transformOrigin: placement.direction === 'down' ? 'top center' : 'bottom center',
+              borderColor: 'var(--border-strong)',
+              boxShadow: 'var(--shadow-pop)',
+            }}
+          >
+            <div className="flex flex-col gap-0.5">
+              {options.map((opt, idx) => {
+                const isSelected = opt.value === value;
+                const isActive = idx === activeIdx;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    disabled={opt.disabled}
+                    data-opt-idx={idx}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => {
+                      if (opt.disabled) return;
+                      onChange(opt.value);
+                      closeMenu(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-2.5 rounded-[8px] px-2.5 py-[6.5px] text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40"
+                    style={{
+                      backgroundColor: isSelected
+                        ? 'color-mix(in srgb, var(--color-accent) 18%, transparent)'
+                        : isActive
+                          ? 'var(--bg-hover)'
+                          : 'transparent',
+                      color: isSelected ? 'var(--text-primary)' : 'var(--text-primary)',
+                    }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="truncate text-[12.5px] leading-snug"
+                        style={{ fontWeight: isSelected ? 600 : 450 }}
+                      >
+                        {opt.label}
+                      </div>
+                      {opt.description && (
+                        <div
+                          className="mt-0.5 truncate text-[10.5px]"
+                          style={{ color: 'var(--text-tertiary)' }}
+                        >
+                          {opt.description}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+                      style={{ color: 'var(--color-accent)' }}
+                    >
+                      {isSelected && <Check size={13.5} strokeWidth={2.5} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

@@ -197,7 +197,7 @@ export function DailyTrendCanvas({
     const styles = getComputedStyle(document.documentElement);
     const accent = styles.getPropertyValue('--color-accent').trim() || '#007AFF';
     const canvasBg =
-      styles.getPropertyValue('--token-bg-canvas').trim() || (isDark ? '#1C212D' : '#F5F6F9');
+      styles.getPropertyValue('--bg-card-solid').trim() || (isDark ? '#161A2C' : '#FFFFFF');
     const strokeColor = isDark ? 'rgba(217, 230, 247, 0.95)' : accent;
     const guideColor = isDark ? 'rgba(56, 66, 87, 0.65)' : 'rgba(0, 0, 0, 0.08)';
     const labelColor = isDark ? 'rgba(255, 255, 255, 0.88)' : 'rgba(0, 0, 0, 0.85)';

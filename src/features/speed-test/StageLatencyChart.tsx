@@ -76,16 +76,10 @@ export function StageLatencyChart({ report }: StageLatencyChartProps) {
   const axisTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * maxSec);
 
   return (
-    <div
-      className="flex flex-col gap-3 rounded-[var(--radius-card)] border p-[15px]"
-      style={{
-        backgroundColor: 'var(--bg-card)',
-        borderColor: 'var(--border-hairline)',
-      }}
-    >
+    <div data-spotlight className="liquid-card flex flex-col gap-3 p-[16px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <BarChart2 size={14} style={{ color: '#5856D6' }} />
+          <BarChart2 size={14} style={{ color: 'var(--color-indigo)' }} />
           <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
             各阶段真实耗时分布（秒）
           </h3>
@@ -96,7 +90,7 @@ export function StageLatencyChart({ report }: StageLatencyChartProps) {
       </div>
 
       <div className="flex flex-col gap-2.5 pt-1">
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const barColor = getBarColor(item);
           const pct = Math.min(100, Math.max(1.5, (item.seconds / maxSec) * 100));
           const targetPct = Math.min(100, (item.target / maxSec) * 100);
@@ -111,7 +105,7 @@ export function StageLatencyChart({ report }: StageLatencyChartProps) {
               </span>
 
               <div
-                className="relative h-[22px] w-full overflow-hidden rounded-[5px]"
+                className="relative h-[22px] w-full overflow-hidden rounded-[6px]"
                 style={{ backgroundColor: 'var(--bg-well)' }}
               >
                 {/* Target threshold vertical marker */}
@@ -123,12 +117,14 @@ export function StageLatencyChart({ report }: StageLatencyChartProps) {
                     borderColor: 'var(--text-secondary)',
                   }}
                 />
-                {/* Actual bar */}
+                {/* Actual luminous bar with staggered grow animation */}
                 <div
-                  className="h-full rounded-[5px] transition-[width] duration-300"
+                  className="animate-bar-grow h-full rounded-[6px] transition-[width] duration-500"
                   style={{
                     width: `${pct}%`,
-                    backgroundColor: barColor,
+                    animationDelay: `${idx * 70}ms`,
+                    background: `linear-gradient(90deg, color-mix(in srgb, ${barColor} 78%, white), ${barColor})`,
+                    boxShadow: `0 0 14px -3px color-mix(in srgb, ${barColor} 70%, transparent)`,
                   }}
                 />
               </div>

@@ -20,7 +20,7 @@ import type {
 } from '@/types/ipc';
 import { ipc } from '@/lib/ipc';
 import { useAppStore } from '@/stores/appStore';
-import { Modal, SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
+import { GlassSelect, Modal, SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
 import { StatusPill } from '@/components/ui/TierBadge';
 
 type SettingsTab = 'general' | 'quota' | 'backup';
@@ -677,22 +677,14 @@ function SelectRow({
       <span className="text-[12.5px]" style={{ color: 'var(--text-primary)' }}>
         {label}
       </span>
-      <select
+      <GlassSelect
+        ariaLabel={label}
+        size="sm"
+        className="min-w-[192px]"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-[28px] min-w-[180px] rounded-[7px] border px-2 text-[12px] outline-none"
-        style={{
-          backgroundColor: 'var(--bg-well)',
-          borderColor: 'var(--border-hairline)',
-          color: 'var(--text-primary)',
-        }}
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+        options={options}
+        onChange={onChange}
+      />
     </div>
   );
 }

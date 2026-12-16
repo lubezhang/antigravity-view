@@ -35,7 +35,7 @@ import {
   normalizeTier,
 } from '@/lib/format';
 import { useAppStore } from '@/stores/appStore';
-import { SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
+import { GlassSelect, SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
 import {
   AccountEntryCard,
   clientDisplayName,
@@ -56,9 +56,9 @@ type TierFilter = 'ALL' | 'ULTRA' | 'PRO' | 'PLUS' | 'FREE';
 type SortMode = 'tier' | 'quota' | 'created' | 'lastSwitched';
 
 const VIEW_MODE_OPTIONS = [
-  { value: 'grid' as const, label: '', icon: <LayoutGrid size={13.5} /> },
-  { value: 'list' as const, label: '', icon: <List size={13.5} /> },
-  { value: 'compact' as const, label: '', icon: <MenuLinesIcon size={13.5} /> },
+  { value: 'grid' as const, label: '', title: '卡片网格', ariaLabel: '卡片网格视图', icon: <LayoutGrid size={13.5} /> },
+  { value: 'list' as const, label: '', title: '详细列表', ariaLabel: '详细列表视图', icon: <List size={13.5} /> },
+  { value: 'compact' as const, label: '', title: '紧凑行', ariaLabel: '紧凑行视图', icon: <MenuLinesIcon size={13.5} /> },
 ];
 
 function AccountsHeaderRunwayPill({
@@ -350,54 +350,39 @@ export function AccountsPage() {
     activeBatchDeleteJob.status !== 'cancelled';
 
   return (
-    <div
-      className="relative flex h-full w-full flex-col overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-canvas)' }}
-    >
+    <div className="relative flex h-full w-full flex-col overflow-hidden">
       <div
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-5 ${
-          activeSelectedInFilter.length > 0 ? 'pb-[88px]' : 'pb-6'
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-[66px] ${
+          activeSelectedInFilter.length > 0 ? 'pb-[88px]' : 'pb-7'
         }`}
       >
-        <div className="flex w-full flex-col gap-3">
-          {/* Header */}
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3.5">
+          {/* Header Summary & Actions Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2.5">
-                <h1
-                  className="font-rounded text-[24px] leading-tight font-bold tracking-tight"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  账号总览
-                </h1>
-
-                {isAnyRefreshing && (
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[11px] font-medium"
-                    style={{
-                      color: 'var(--color-accent)',
-                      backgroundColor: 'color-mix(in srgb, var(--color-accent) 11%, transparent)',
-                    }}
-                  >
-                    <SpinnerIcon size={10} variant="refresh" color="var(--color-accent)" />
-                    {refreshState.isRefreshingAll
-                      ? '正在刷新全部配额…'
-                      : `正在刷新 ${refreshState.refreshingAccountIds.length} 个账号…`}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
-                  {hasActiveFilter
-                    ? `匹配 ${filteredAccounts.length} / ${accounts.length} 个账号`
-                    : `${accounts.length} 个账号 · ${healthyCount} 个健康可用`}
-                </span>
-                <AccountsHeaderRunwayPill
-                  estimate={paidRunwayEstimate}
-                  onClick={() => setSelectedSection('tokenUsage')}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span
+                  className="h-[6px] w-[6px] rounded-full"
+                  style={{
+                    backgroundColor: 'var(--color-green)',
+                    boxShadow: '0 0 8px var(--color-green)',
+                  }}
                 />
-              </div>
+                {hasActiveFilter
+                  ? `匹配 ${filteredAccounts.length} / ${accounts.length} 个账号`
+                  : `共 ${accounts.length} 个托管账号 · ${healthyCount} 个健康可用`}
+              </span>
+              <AccountsHeaderRunwayPill
+                estimate={paidRunwayEstimate}
+                onClick={() => setSelectedSection('tokenUsage')}
+              />
             </div>
 
             {/* Right action buttons */}
@@ -458,8 +443,7 @@ export function AccountsPage() {
               <button
                 type="button"
                 onClick={openAddAccountModal}
-                className="inline-flex h-[30px] items-center gap-1.5 rounded-[8px] px-3 text-[12.5px] font-semibold text-white transition-all hover:brightness-105 active:scale-[0.98]"
-                style={{ backgroundColor: 'var(--color-accent)' }}
+                className="btn-brand inline-flex h-[32px] items-center gap-1.5 rounded-[10px] px-3.5 text-[12.5px] font-semibold"
               >
                 <Plus size={14} strokeWidth={2.5} />
                 添加账号
@@ -511,49 +495,45 @@ export function AccountsPage() {
                 额度胶囊
               </label>
 
-              <label className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5">
                 <span style={{ color: 'var(--text-secondary)' }}>布局</span>
-                <select
+                <GlassSelect
+                  ariaLabel="桌面布局"
+                  size="xs"
+                  className="min-w-[96px]"
                   value={config.desktopLayout}
-                  onChange={(e) =>
+                  options={[
+                    { value: 'software_engineering', label: '软件工程' },
+                    { value: 'knowledge_work', label: '知识工作' },
+                  ]}
+                  onChange={(v) =>
                     void updateConfig({
-                      desktopLayout: e.target.value as DesktopLayoutPreset,
+                      desktopLayout: v as DesktopLayoutPreset,
                     })
                   }
-                  className="rounded-[6px] border px-2 py-0.5 text-[11.5px] outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <option value="software_engineering">软件工程</option>
-                  <option value="knowledge_work">知识工作</option>
-                </select>
-              </label>
+                />
+              </div>
 
-              <label className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5">
                 <span style={{ color: 'var(--text-secondary)' }}>权限</span>
-                <select
+                <GlassSelect
+                  ariaLabel="桌面权限"
+                  size="xs"
+                  className="min-w-[92px]"
                   value={config.desktopPermission}
-                  onChange={(e) =>
+                  options={[
+                    { value: 'request_review', label: '请求审核' },
+                    { value: 'default', label: '默认' },
+                    { value: 'auto', label: '自动' },
+                    { value: 'turbo', label: 'Turbo' },
+                  ]}
+                  onChange={(v) =>
                     void updateConfig({
-                      desktopPermission: e.target.value as DesktopPermissionPreset,
+                      desktopPermission: v as DesktopPermissionPreset,
                     })
                   }
-                  className="rounded-[6px] border px-2 py-0.5 text-[11.5px] outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <option value="request_review">请求审核</option>
-                  <option value="default">默认</option>
-                  <option value="auto">自动</option>
-                  <option value="turbo">Turbo</option>
-                </select>
-              </label>
+                />
+              </div>
 
               <button
                 type="button"
@@ -715,7 +695,7 @@ export function AccountsPage() {
                     value={searchText}
                     onChange={(e) => setSearchText(e.target.value)}
                     placeholder="筛选账号…"
-                    className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-[var(--text-tertiary)]"
+                    className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:outline-none"
                     style={{ color: 'var(--text-primary)' }}
                   />
                   {searchText && (
@@ -730,47 +710,37 @@ export function AccountsPage() {
                 </div>
 
                 {/* Tier Filter */}
-                <select
-                  aria-label="套餐筛选"
+                <GlassSelect
+                  ariaLabel="套餐筛选"
+                  size="sm"
+                  className="min-w-[104px]"
+                  highlighted={tierFilter !== 'ALL'}
                   value={tierFilter}
-                  onChange={(e) => setTierFilter(e.target.value as TierFilter)}
-                  className="h-[30px] rounded-[8px] border px-2.5 text-[12px] font-medium outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor:
-                      tierFilter !== 'ALL'
-                        ? 'color-mix(in srgb, var(--color-accent) 45%, transparent)'
-                        : 'var(--border-hairline)',
-                    color: tierFilter !== 'ALL' ? 'var(--color-accent)' : 'var(--text-primary)',
-                  }}
-                >
-                  <option value="ALL">全部套餐</option>
-                  <option value="ULTRA">ULTRA</option>
-                  <option value="PRO">PRO</option>
-                  <option value="PLUS">PLUS</option>
-                  <option value="FREE">FREE</option>
-                </select>
+                  options={[
+                    { value: 'ALL', label: '全部套餐' },
+                    { value: 'ULTRA', label: 'ULTRA' },
+                    { value: 'PRO', label: 'PRO' },
+                    { value: 'PLUS', label: 'PLUS' },
+                    { value: 'FREE', label: 'FREE' },
+                  ]}
+                  onChange={(v) => setTierFilter(v as TierFilter)}
+                />
 
                 {/* Sort Select */}
-                <select
-                  aria-label="排序方式"
+                <GlassSelect
+                  ariaLabel="排序方式"
+                  size="sm"
+                  className="min-w-[138px]"
+                  highlighted={sortMode !== 'tier'}
                   value={sortMode}
-                  onChange={(e) => setSortMode(e.target.value as SortMode)}
-                  className="h-[30px] rounded-[8px] border px-2.5 text-[12px] font-medium outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor:
-                      sortMode !== 'tier'
-                        ? 'color-mix(in srgb, var(--color-accent) 45%, transparent)'
-                        : 'var(--border-hairline)',
-                    color: sortMode !== 'tier' ? 'var(--color-accent)' : 'var(--text-primary)',
-                  }}
-                >
-                  <option value="tier">排序: 套餐等级</option>
-                  <option value="quota">排序: 配额剩余</option>
-                  <option value="created">排序: 创建时间</option>
-                  <option value="lastSwitched">排序: 最近切换</option>
-                </select>
+                  options={[
+                    { value: 'tier', label: '排序: 套餐等级' },
+                    { value: 'quota', label: '排序: 配额剩余' },
+                    { value: 'created', label: '排序: 创建时间' },
+                    { value: 'lastSwitched', label: '排序: 最近切换' },
+                  ]}
+                  onChange={(v) => setSortMode(v as SortMode)}
+                />
 
                 <div className="ml-auto">
                   <SegmentedControl

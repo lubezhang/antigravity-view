@@ -32,7 +32,17 @@ import type {
   TokenSnapshotSummary,
 } from '@/types/ipc';
 
-export type NavSection = 'accounts' | 'tokenUsage' | 'speedTest' | 'mfaVault';
+export type NavSection = 'dashboard' | 'accounts' | 'tokenUsage' | 'speedTest' | 'mfaVault';
+
+const SIDEBAR_STORAGE_KEY = 'agv.sidebarCollapsed';
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export interface ActiveToast {
   id: number;
@@ -47,6 +57,7 @@ export interface AppStoreState {
 
   // Navigation & Global UI
   selectedSection: NavSection;
+  sidebarCollapsed: boolean;
   showCommandPalette: boolean;
   showSettings: boolean;
   addAccountModalOpen: boolean;
@@ -105,6 +116,7 @@ export interface AppStoreState {
   applyBootstrap: (payload: BootstrapPayload) => void;
   reloadAllData: () => Promise<void>;
   setSelectedSection: (section: NavSection) => void;
+  toggleSidebar: () => void;
   setShowCommandPalette: (open: boolean) => void;
   setShowSettings: (open: boolean) => void;
   openAddAccountModal: () => void;
@@ -179,7 +191,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   bootstrapped: false,
   bootstrapError: null,
 
-  selectedSection: 'accounts',
+  selectedSection: 'dashboard',
+  sidebarCollapsed: readSidebarCollapsed(),
   showCommandPalette: false,
   showSettings: false,
   addAccountModalOpen: false,
@@ -425,6 +438,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   setSelectedSection: (selectedSection) => set({ selectedSection }),
+  toggleSidebar: () => {
+    const next = !get().sidebarCollapsed;
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore persistence failures
+    }
+    set({ sidebarCollapsed: next });
+  },
   setShowCommandPalette: (showCommandPalette) => set({ showCommandPalette }),
   setShowSettings: (showSettings) => set({ showSettings }),
   openAddAccountModal: () => set({ addAccountModalOpen: true }),

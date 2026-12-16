@@ -40,7 +40,7 @@ import type {
   SpeedTestStage,
 } from '@/types/ipc';
 import { GeminiSparkleIcon } from '@/components/icons/BrandIcons';
-import { SegmentedControl, SpinnerIcon, StatusDot } from '@/components/ui/Primitives';
+import { GlassSelect, SegmentedControl, SpinnerIcon, StatusDot } from '@/components/ui/Primitives';
 import { StatusPill, type PillTone } from '@/components/ui/TierBadge';
 import { StageLatencyChart } from './StageLatencyChart';
 import { IdleKeepAliveCard } from './IdleKeepAliveCard';
@@ -280,55 +280,44 @@ export function SpeedTestPage() {
         : '未检测到系统代理（将直连）';
 
   return (
-    <div
-      className="h-full w-full overflow-y-auto"
-      style={{ backgroundColor: 'var(--bg-canvas)' }}
-    >
-      <div className="flex w-full flex-col gap-5 px-6 py-5">
-        {/* Page Header */}
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <h1 className="font-rounded text-[22px] leading-tight font-bold text-[var(--text-primary)]">
-              Gemini 模型测速
-            </h1>
-            <p className="text-[12.5px] text-[var(--text-secondary)]">
-              面向 Coding Agent 流量特征：大上下文上行、HTTP/2 长连接复用、多智能体并发与出口零漂移
-            </p>
-          </div>
+    <div className="h-full w-full overflow-y-auto">
+      <div className="stagger mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pt-[66px] pb-8">
+        {/* Top Action & Endpoint Strip */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[12.5px] text-[var(--text-secondary)]">
+            面向 Coding Agent 流量特征：大上下文上行、HTTP/2 长连接复用、多智能体并发与出口零漂移
+          </p>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Endpoint Selector */}
-            <div
-              className="relative inline-flex h-[32px] items-center gap-1.5 rounded-[8px] border px-2.5"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-hairline)',
-              }}
+            <GlassSelect
+              ariaLabel="测速目标端点"
+              size="md"
+              className="min-w-[240px]"
+              menuMinWidth={300}
               title={endpointMeta.description}
-            >
-              <GeminiSparkleIcon size={11} color="var(--color-accent)" />
-              <select
-                value={config.endpoint}
-                disabled={isRunning}
-                onChange={(e) =>
-                  setSpeedTestConfig({ endpoint: e.target.value as GeminiSpeedTestEndpoint })
-                }
-                className="cursor-pointer bg-transparent pr-1 text-[12px] font-medium text-[var(--text-primary)] outline-none disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {ENDPOINTS.map((ep) => (
-                  <option key={ep.value} value={ep.value}>
-                    {ep.displayName} — {ep.host}
-                  </option>
-                ))}
-              </select>
-            </div>
+              disabled={isRunning}
+              leadingIcon={<GeminiSparkleIcon size={11.5} color="var(--color-accent)" />}
+              value={config.endpoint}
+              options={ENDPOINTS.map((ep) => ({
+                value: ep.value,
+                label: ep.displayName,
+                description: ep.host,
+              }))}
+              onChange={(v) =>
+                setSpeedTestConfig({ endpoint: v as GeminiSpeedTestEndpoint })
+              }
+            />
 
             {isRunning ? (
               <button
                 type="button"
                 onClick={() => void cancelSpeedTest()}
-                className="inline-flex h-[32px] items-center gap-1.5 rounded-[8px] px-3.5 text-[12.5px] font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
-                style={{ backgroundColor: 'var(--color-red)' }}
+                className="inline-flex h-[34px] items-center gap-1.5 rounded-[10px] px-4 text-[12.5px] font-semibold text-white shadow-md transition-all hover:brightness-105 active:scale-95"
+                style={{
+                  backgroundColor: 'var(--color-red)',
+                  boxShadow: '0 8px 20px -6px rgba(255, 85, 74, 0.7)',
+                }}
               >
                 <Square size={12} fill="currentColor" />
                 <span>停止测速</span>
@@ -337,11 +326,10 @@ export function SpeedTestPage() {
               <button
                 type="button"
                 onClick={() => void startSpeedTest()}
-                className="inline-flex h-[32px] items-center gap-1.5 rounded-[8px] px-3.5 text-[12.5px] font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
-                style={{ backgroundColor: 'var(--color-accent)' }}
+                className="btn-brand inline-flex h-[34px] items-center gap-1.5 rounded-[10px] px-4 text-[12.5px] font-semibold"
               >
                 <Play size={12} fill="currentColor" />
-                <span>开始测速</span>
+                <span>开始全量测速</span>
               </button>
             )}
           </div>
@@ -745,21 +733,36 @@ function LiveProgressCard({ progress }: { progress: SpeedTestProgressSnapshot })
 
   return (
     <section
-      className="flex flex-col gap-3 rounded-[var(--radius-card)] border p-[15px]"
+      data-spotlight
+      className="liquid-card relative flex flex-col gap-3.5 overflow-hidden p-[18px]"
       style={{
-        backgroundColor: 'var(--bg-card)',
-        borderColor: 'color-mix(in srgb, var(--color-accent) 40%, var(--border-hairline))',
+        borderColor: 'color-mix(in srgb, var(--color-accent) 45%, var(--border-hairline))',
       }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <SpinnerIcon size={14} color="var(--color-accent)" />
-          <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+      {/* Subtle Radar Sweep Glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 opacity-35"
+      >
+        <div
+          className="animate-radar-sweep h-full w-full rounded-full"
+          style={{
+            background:
+              'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, rgba(79, 148, 255, 0.75) 360deg)',
+            filter: 'blur(12px)',
+          }}
+        />
+      </div>
+
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <SpinnerIcon size={15} color="var(--color-accent)" />
+          <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
             {progress.statusMessage}
           </span>
         </div>
         <span
-          className="tabular-nums text-[12px] font-semibold"
+          className="font-mono-code tabular-nums text-[13px] font-bold"
           style={{ color: 'var(--color-accent)' }}
         >
           {pct}%
@@ -767,12 +770,16 @@ function LiveProgressCard({ progress }: { progress: SpeedTestProgressSnapshot })
       </div>
 
       <div
-        className="h-1.5 w-full overflow-hidden rounded-full"
+        className="relative z-10 h-2 w-full overflow-hidden rounded-full"
         style={{ backgroundColor: 'var(--bg-pill)' }}
       >
         <div
           className="h-full rounded-full transition-[width] duration-300"
-          style={{ width: `${pct}%`, backgroundColor: 'var(--color-accent)' }}
+          style={{
+            width: `${pct}%`,
+            background: 'var(--grad-brand)',
+            boxShadow: '0 0 14px -2px rgba(98, 132, 255, 0.8)',
+          }}
         />
       </div>
 
@@ -927,10 +934,10 @@ function HeroSummaryCard({
 
   return (
     <section
-      className="flex flex-col gap-3.5 rounded-[var(--radius-card)] border p-[18px]"
+      data-spotlight
+      className="liquid-card flex flex-col gap-3.5 p-[18px]"
       style={{
-        backgroundColor: 'var(--bg-card)',
-        borderColor: `color-mix(in srgb, ${gradeMeta.color} 35%, var(--border-hairline))`,
+        borderColor: `color-mix(in srgb, ${gradeMeta.color} 42%, var(--border-hairline))`,
       }}
     >
       <div className="flex flex-wrap items-start gap-4">
