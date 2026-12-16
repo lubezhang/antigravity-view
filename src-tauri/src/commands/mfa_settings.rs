@@ -31,6 +31,7 @@ pub async fn list_mfa_entries(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn save_mfa_entry(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,

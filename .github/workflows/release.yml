@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   release:
-    name: Test, Package & Publish Release (macOS)
+    name: Test, Package & Publish Release (macOS · Tauri 2)
     runs-on: macos-15
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
     steps:
@@ -42,20 +42,24 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Show Swift & Xcode toolchain
-        run: |
-          xcodebuild -version
-          swift --version
-
-      - name: Cache SwiftPM build artifacts
-        uses: actions/cache@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
-          path: |
-            .build
-            ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-${{ runner.arch }}-spm-release-${{ hashFiles('Package.swift') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-spm-release-
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
 
       - name: Calculate next semantic version
         id: ver
@@ -76,9 +80,16 @@ jobs:
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run unit tests
+      - name: Install frontend dependencies
         if: steps.gate.outputs.should_release == 'true'
-        run: swift test
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend & run Rust workspace unit tests
+        if: steps.gate.outputs.should_release == 'true'
+        run: |
+          pnpm build
+          bash scripts/build-sidecar.sh debug
+          cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
 
       - name: Build & package macOS release artifacts
         if: steps.gate.outputs.should_release == 'true'

@@ -87,7 +87,7 @@ pub fn run() {
 
             let state = Arc::new(
                 AppState::new(resources_dir)
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?,
+                    .map_err(std::io::Error::other)?,
             );
             app.manage(Arc::clone(&state));
 

@@ -232,6 +232,7 @@ impl MacOSProcessController {
     /// 1) Phase 1: Graceful `SIGTERM` to main processes, wait up to 4.0s
     /// 2) Phase 2: `SIGTERM` to all remaining bundle processes (including orphaned `language_server`), wait up to 2.5s
     /// 3) Phase 3: `SIGKILL` to stubborn leftovers, wait up to 6.0s
+    ///
     /// Plus 250ms settle sleep once 0 writers remain.
     pub fn stop_app_bundle_completely(app_bundle_path: &str, main_pids: &[i32]) -> bool {
         let initial_all = Self::list_all_bundle_processes(app_bundle_path);

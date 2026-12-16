@@ -41,6 +41,7 @@ pub struct ServerStatusFile {
     pub automation_features: Vec<String>,
 }
 
+#[derive(Default)]
 struct ServerState {
     active_port: Option<u16>,
     auth_token: String,
@@ -48,19 +49,6 @@ struct ServerState {
     accept_task: Option<JoinHandle<()>>,
     connections: HashMap<Uuid, mpsc::UnboundedSender<Message>>,
     pending_plugin_switches: HashMap<String, oneshot::Sender<bool>>,
-}
-
-impl Default for ServerState {
-    fn default() -> Self {
-        Self {
-            active_port: None,
-            auth_token: String::new(),
-            cancel_token: None,
-            accept_task: None,
-            connections: HashMap::new(),
-            pending_plugin_switches: HashMap::new(),
-        }
-    }
 }
 
 struct ServerInner {

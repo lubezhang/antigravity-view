@@ -53,6 +53,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "externalBin": [
+      "binaries/antigravity-view-cli"
+    ],
     "resources": [
       "resources/cdp/*",
       "resources/cockpit_rehydrate_after_compact.py"
@@ -64,7 +67,9 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["antigravity-view"]
+        "schemes": [
+          "antigravity-view"
+        ]
       }
     }
   }

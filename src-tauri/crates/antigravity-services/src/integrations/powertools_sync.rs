@@ -197,7 +197,7 @@ impl AgyPowertoolsSyncService {
                 .position(|entry| {
                     entry.get("id").and_then(Value::as_str).unwrap_or("") == current_active_id
                 })
-                .or_else(|| if accounts.is_empty() { None } else { Some(0) })
+                .or(if accounts.is_empty() { None } else { Some(0) })
         } else if accounts.is_empty() {
             None
         } else {

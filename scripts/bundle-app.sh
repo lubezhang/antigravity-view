@@ -6,80 +6,46 @@ cd "$ROOT_DIR"
 
 CONFIG="${1:-release}"
 APP_VERSION="${APP_VERSION:-0.6.0}"
+APP_VERSION="${APP_VERSION#v}"
 APP_BUILD_NUMBER="${APP_BUILD_NUMBER:-1}"
-echo "==> Building AntigravityView & antigravity-view-cli ($CONFIG, v$APP_VERSION+$APP_BUILD_NUMBER)..."
-swift build -c "$CONFIG"
+TARGET_TRIPLE="${TARGET_TRIPLE:-$(rustc -vV | awk '/^host:/ { print $2 }')}"
 
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
-APP_NAME="Antigravity View.app"
-OUT_DIR="$ROOT_DIR/build"
-APP_DIR="$OUT_DIR/$APP_NAME"
-CONTENTS="$APP_DIR/Contents"
-MACOS_DIR="$CONTENTS/MacOS"
-RES_DIR="$CONTENTS/Resources"
+python3 "$ROOT_DIR/scripts/sync-version.py" "$APP_VERSION"
 
-rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR" "$RES_DIR"
+echo "==> Building sidecar antigravity-view-cli (${CONFIG}, ${TARGET_TRIPLE})..."
+bash "$ROOT_DIR/scripts/build-sidecar.sh" "$CONFIG" "$TARGET_TRIPLE"
 
-cp "$BIN_DIR/AntigravityView" "$MACOS_DIR/AntigravityView"
-cp "$BIN_DIR/antigravity-view-cli" "$MACOS_DIR/antigravity-view-cli"
-chmod +x "$MACOS_DIR/AntigravityView" "$MACOS_DIR/antigravity-view-cli"
-
-# Copy SwiftPM resource bundles (CDP scripts, zh-CN dictionary, Rehydrate Python hook)
-for bundle in "$BIN_DIR"/*.bundle; do
-    if [ -d "$bundle" ]; then
-        cp -R "$bundle" "$RES_DIR/"
-    fi
-done
-
-if [ -f "$ROOT_DIR/Assets/AppIcon.icns" ]; then
-    cp "$ROOT_DIR/Assets/AppIcon.icns" "$RES_DIR/AppIcon.icns"
+echo "==> Building Tauri 2 application bundle (${CONFIG}, ${TARGET_TRIPLE})..."
+if [ "$CONFIG" = "release" ]; then
+    pnpm tauri build --bundles app --target "$TARGET_TRIPLE"
+    TAURI_APP="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/release/bundle/macos/Antigravity View.app"
+else
+    pnpm tauri build --debug --bundles app --target "$TARGET_TRIPLE"
+    TAURI_APP="$ROOT_DIR/src-tauri/target/${TARGET_TRIPLE}/debug/bundle/macos/Antigravity View.app"
 fi
 
-cat > "$CONTENTS/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
-    <key>CFBundleDisplayName</key>
-    <string>Antigravity View</string>
-    <key>CFBundleExecutable</key>
-    <string>AntigravityView</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.antigravity.view</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleName</key>
-    <string>Antigravity View</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>${APP_VERSION}</string>
-    <key>CFBundleVersion</key>
-    <string>${APP_BUILD_NUMBER}</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLName</key>
-            <string>com.antigravity.view.deeplink</string>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>antigravity-view</string>
-            </array>
-        </dict>
-    </array>
-</dict>
-</plist>
-PLIST
+if [ ! -d "$TAURI_APP" ]; then
+    echo "ERROR: Built .app bundle not found at $TAURI_APP" >&2
+    exit 1
+fi
 
-echo "==> Ad-hoc signing $APP_DIR..."
-codesign --force --deep --sign - "$APP_DIR"
-echo "==> Done! App bundle ready at: $APP_DIR"
+OUT_APP="$ROOT_DIR/build/Antigravity View.app"
+mkdir -p "$ROOT_DIR/build"
+rm -rf "$OUT_APP"
+cp -R "$TAURI_APP" "$OUT_APP"
+
+# Update CFBundleVersion with CI build number when provided
+INFO_PLIST="$OUT_APP/Contents/Info.plist"
+if [ -f "$INFO_PLIST" ] && [ -x /usr/libexec/PlistBuddy ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${APP_BUILD_NUMBER}" "$INFO_PLIST" 2>/dev/null || \
+        /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${APP_BUILD_NUMBER}" "$INFO_PLIST"
+fi
+
+# Ensure ad-hoc signature when no Apple Developer signing identity is configured
+if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] && command -v codesign >/dev/null 2>&1; then
+    echo "==> Applying ad-hoc codesign to $OUT_APP..."
+    codesign --force --deep --sign - "$OUT_APP"
+fi
+
+echo "==> Bundle ready: $OUT_APP"
+ls -la "$OUT_APP/Contents/MacOS"

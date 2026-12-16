@@ -575,14 +575,12 @@ fn perform_scan(
     attribution_spans: &[AttributionSpan],
 ) -> TokenUsageSnapshot {
     let started_at = Instant::now();
-    let mut best_by_conv_id: HashMap<
-        String,
-        (
-            ConversationUsageSummary,
-            HashMap<String, ModelUsageBreakdown>,
-            Vec<TokenCallRecord>,
-        ),
-    > = HashMap::new();
+    type BestConversationEntry = (
+        ConversationUsageSummary,
+        HashMap<String, ModelUsageBreakdown>,
+        Vec<TokenCallRecord>,
+    );
+    let mut best_by_conv_id: HashMap<String, BestConversationEntry> = HashMap::new();
 
     for root in roots {
         let summaries_meta = load_conversation_summaries_index(&root.path);

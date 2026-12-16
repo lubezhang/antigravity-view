@@ -19,24 +19,13 @@ use crate::integrations::deep_link_and_ecosystem::parse_rfc3986_query_items;
 use crate::integrations::local_ws_server::constant_time_eq;
 use crate::quota::QuotaRefreshScheduler;
 
+#[derive(Default)]
 struct ReportServerState {
     active_port: Option<u16>,
     cancel_token: Option<CancellationToken>,
     accept_task: Option<JoinHandle<()>>,
     last_collected_at: Option<DateTime<Utc>>,
     refresh_in_flight: bool,
-}
-
-impl Default for ReportServerState {
-    fn default() -> Self {
-        Self {
-            active_port: None,
-            cancel_token: None,
-            accept_task: None,
-            last_collected_at: None,
-            refresh_in_flight: false,
-        }
-    }
 }
 
 struct ReportServerInner {
