@@ -4,6 +4,41 @@ All notable changes to **Antigravity View** are documented in this file.
 Versions and release notes are automatically maintained by GitHub Actions on pushes to `main`.
 
 
+
+## [v0.7.0](https://github.com/lubezhang/antigravity-view/releases/tag/v0.7.0) - 2026-12-16
+
+### Features
+
+- **build**: add macOS and Windows build scripts and GitHub Actions workflows ([`b358d7c`](https://github.com/lubezhang/antigravity-view/commit/b358d7c75856ac259a107fff2dc60d27b6c187c7))
+- **ui**: redesign Liquid Glass UI, Dashboard Orbit Map, GlassSelect, and QA fixes ([`23cc865`](https://github.com/lubezhang/antigravity-view/commit/23cc86546115f56390891913e5386e9b003e96c0))
+- **ui**: make all pages full-width responsive and stretch quota blocks smoothly ([`5f25c0d`](https://github.com/lubezhang/antigravity-view/commit/5f25c0d691fff31d4ff69b63bf6e4e760bd7716d))
+- **ui**: complete React 19 frontend pages, modals, settings, 2FA vault, and tray popover ([`a368e3f`](https://github.com/lubezhang/antigravity-view/commit/a368e3f6cb92418b3aecd6fb7ff895d455f6a160))
+- **tauri,ui**: implement Tauri 2 host shell, 72 IPC commands, dynamic tray, and frontend design system ([`51d42d9`](https://github.com/lubezhang/antigravity-view/commit/51d42d9f839e2e0f839ca44e9dbc7b9371182684))
+- **services**: migrate CDP manager, wakeup scheduler/transports, WS/HTTP servers, and ecosystem integrators ([`50b31e7`](https://github.com/lubezhang/antigravity-view/commit/50b31e7e8203374766a7912386b5dc77c49ef2d0))
+- **services**: migrate client switching, Gemini speedtest, and 3-channel quota scheduler ([`a2692cd`](https://github.com/lubezhang/antigravity-view/commit/a2692cdea15f31328e12622417704e2ecfcb0615))
+- **services,cli**: migrate antigravity-cli/MCP, auth, backup, proxy, token_usage, and powertools sync ([`5c7cd99`](https://github.com/lubezhang/antigravity-view/commit/5c7cd992b5d6909af0380ca222bbac88f0c6ffaf))
+- **core**: migrate AntigravityCore to Rust with 61 unit tests and zero warnings ([`47f8eb2`](https://github.com/lubezhang/antigravity-view/commit/47f8eb2b9097ed812f38a1c79f249eba0f65e308))
+
+### Bug Fixes
+
+- **windows,ci**: fix Windows tests, clear warnings, and optimize GitHub Actions builds ([`adaea9d`](https://github.com/lubezhang/antigravity-view/commit/adaea9dcb4edc2fd9d5c301af8c8f2c17dcbc02c))
+- **windows**: use Position::TrayCenter and fix Windows test path & warnings ([`03fc2e6`](https://github.com/lubezhang/antigravity-view/commit/03fc2e600118c0439b7cd4dc6d36147679f0d0e5))
+- **quota**: refresh subscription tier on every quota fetch ([`5b0c243`](https://github.com/lubezhang/antigravity-view/commit/5b0c24369bbebe82847e530601bb03fbcd682e61))
+
+### Documentation, CI & Chores
+
+- **design**: remove legacy mockups and update UI design spec ([`2e1deff`](https://github.com/lubezhang/antigravity-view/commit/2e1deff49298be787a6457277ad8557ebc0aa68a))
+- **design**: add Liquid Glass UI mockups and organize design assets ([`ecfc512`](https://github.com/lubezhang/antigravity-view/commit/ecfc512696a534cf7749f2ac7ab9815fc032caf6))
+- scaffold Tauri 2 workspace, React/Vite frontend, icons, and resources ([`fdef8a3`](https://github.com/lubezhang/antigravity-view/commit/fdef8a3adf13f8edf1fac0971a8b4722f8d22243))
+- add Tauri 2 full migration design document ([`a96ef87`](https://github.com/lubezhang/antigravity-view/commit/a96ef87a3405483002bb6e818d170c62fa4c20b4))
+
+### Other Changes
+
+- Merge branch 'feat/tauri2-migration' ([`1ec7a37`](https://github.com/lubezhang/antigravity-view/commit/1ec7a37776009d0d7932a5429b3dea82307975e5))
+- Merge remote-tracking branch 'origin/main' ([`4433442`](https://github.com/lubezhang/antigravity-view/commit/4433442ac1f6b7b4a1abf93f46e68364b9f4c67d))
+
+**Full Changelog**: [v0.6.0...v0.7.0](https://github.com/lubezhang/antigravity-view/compare/v0.6.0...v0.7.0)
+
 ## [v0.6.0](https://github.com/lubezhang/antigravity-view/releases/tag/v0.6.0) - 2026-12-15
 
 ### Features
