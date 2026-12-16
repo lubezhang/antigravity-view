@@ -4,6 +4,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      package_windows:
+        description: "Build & upload Windows installers (.exe / .msi)"
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,29 +17,109 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Build & Test (macOS)
-    runs-on: macos-15
+    name: Build & Test (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: "macOS · Tauri 2"
+            platform: macos
+          - os: windows-latest
+            label: "Windows · Tauri 2"
+            platform: windows
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Show Swift & Xcode toolchain
-        run: |
-          xcodebuild -version
-          swift --version
-
-      - name: Cache SwiftPM build artifacts
-        uses: actions/cache@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & build frontend
+        run: pnpm build
+
+      - name: Build sidecar CLI for host target (macOS)
+        if: matrix.platform == 'macos'
+        run: bash scripts/build-sidecar.sh debug
+
+      - name: Build sidecar CLI for host target (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile debug
+
+      - name: Run Rust workspace unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
+
+      - name: Run Rust Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
+
+  package-windows:
+    name: Build Windows Installers (.exe / .msi)
+    needs: build-and-test
+    if: github.event_name != 'workflow_dispatch' || inputs.package_windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Package Windows release artifacts
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 `
+            -BuildNumber "${{ github.run_number }}" `
+            -OutDir "build/release"
+
+      - name: Upload Windows CI installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-view-windows-ci-${{ github.run_number }}
           path: |
-            .build
-            ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-${{ runner.arch }}-spm-ci-${{ hashFiles('Package.swift') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-spm-ci-
-
-      - name: Build products
-        run: swift build
-
-      - name: Run unit tests
-        run: swift test
+            build/release/*.exe
+            build/release/*.msi
+            build/release/*.zip
+            build/release/SHA256SUMS*.txt
+          retention-days: 14

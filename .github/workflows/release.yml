@@ -31,31 +31,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Test, Package & Publish Release (macOS)
-    runs-on: macos-15
+  prepare:
+    name: Determine Release Version
+    runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    outputs:
+      should_release: ${{ steps.gate.outputs.should_release }}
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      prev_tag: ${{ steps.ver.outputs.prev_tag }}
+      bump: ${{ steps.ver.outputs.bump }}
+      commit_count: ${{ steps.ver.outputs.commit_count }}
     steps:
       - name: Checkout repository (full history & tags)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Show Swift & Xcode toolchain
-        run: |
-          xcodebuild -version
-          swift --version
-
-      - name: Cache SwiftPM build artifacts
-        uses: actions/cache@v4
-        with:
-          path: |
-            .build
-            ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-${{ runner.arch }}-spm-release-${{ hashFiles('Package.swift') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-spm-release-
 
       - name: Calculate next semantic version
         id: ver
@@ -76,73 +68,209 @@ jobs:
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run unit tests
-        if: steps.gate.outputs.should_release == 'true'
-        run: swift test
+  build-macos:
+    name: Build & Package (macOS · Tauri 2)
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend & run Rust workspace unit tests
+        run: |
+          pnpm build
+          bash scripts/build-sidecar.sh debug
+          cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
 
       - name: Build & package macOS release artifacts
-        if: steps.gate.outputs.should_release == 'true'
         run: |
           bash scripts/package-release.sh \
-            "${{ steps.ver.outputs.version }}" \
+            "${{ needs.prepare.outputs.version }}" \
             "${{ github.run_number }}" \
             "build/release"
 
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            build/release/*.dmg
+            build/release/*.zip
+            build/release/*.tar.gz
+            build/release/SHA256SUMS-macos-*.txt
+          retention-days: 7
+
+  build-windows:
+    name: Build & Package (Windows · Tauri 2)
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend & run Rust workspace unit tests
+        shell: pwsh
+        run: |
+          pnpm build
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1 -Profile debug
+          cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
+
+      - name: Build & package Windows release artifacts
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 `
+            -Version "${{ needs.prepare.outputs.version }}" `
+            -BuildNumber "${{ github.run_number }}" `
+            -OutDir "build/release"
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            build/release/*.exe
+            build/release/*.msi
+            build/release/*.zip
+            build/release/SHA256SUMS-windows-*.txt
+          retention-days: 7
+
+  publish:
+    name: Publish Multi-Platform GitHub Release
+    needs: [prepare, build-macos, build-windows]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history & tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Download macOS & Windows release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: build/release
+          merge-multiple: true
+
+      - name: Merge platform SHA-256 checksums
+        run: |
+          shopt -s nullglob
+          files=(build/release/SHA256SUMS-*.txt)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "ERROR: No platform SHA256SUMS files found" >&2
+            exit 1
+          fi
+          cat "${files[@]}" | sort -k2,2 > build/release/SHA256SUMS.txt
+          rm -f "${files[@]}"
+          echo "==> Merged SHA256SUMS.txt:"
+          cat build/release/SHA256SUMS.txt
+
       - name: Generate structured Release Notes
-        if: steps.gate.outputs.should_release == 'true'
         run: |
           python3 scripts/release-version.py render-notes \
-            --version "${{ steps.ver.outputs.version }}" \
-            --prev-tag "${{ steps.ver.outputs.prev_tag }}" \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --prev-tag "${{ needs.prepare.outputs.prev_tag }}" \
             --repo "${{ github.repository }}" \
             --sha256-file "build/release/SHA256SUMS.txt" \
             --out "build/release/RELEASE_NOTES.md"
 
       - name: Update CHANGELOG.md, commit & create git tag
-        if: steps.gate.outputs.should_release == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           python3 scripts/release-version.py update-changelog \
-            --version "${{ steps.ver.outputs.version }}" \
-            --prev-tag "${{ steps.ver.outputs.prev_tag }}" \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --prev-tag "${{ needs.prepare.outputs.prev_tag }}" \
             --repo "${{ github.repository }}" \
             --changelog "CHANGELOG.md"
 
           if ! git diff --quiet CHANGELOG.md || [ -n "$(git ls-files --others --exclude-standard CHANGELOG.md)" ]; then
             git add CHANGELOG.md
-            git commit -m "chore(release): ${{ steps.ver.outputs.tag }} [skip ci]"
+            git commit -m "chore(release): ${{ needs.prepare.outputs.tag }} [skip ci]"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
 
-          git tag -a "${{ steps.ver.outputs.tag }}" -m "Release ${{ steps.ver.outputs.tag }}"
-          git push origin "${{ steps.ver.outputs.tag }}"
+          git tag -a "${{ needs.prepare.outputs.tag }}" -m "Release ${{ needs.prepare.outputs.tag }}"
+          git push origin "${{ needs.prepare.outputs.tag }}"
 
       - name: Publish GitHub Release
-        if: steps.gate.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ steps.ver.outputs.tag }}" \
-            build/release/*.dmg \
-            build/release/*.zip \
-            build/release/*.tar.gz \
-            build/release/SHA256SUMS.txt \
-            --title "Antigravity View ${{ steps.ver.outputs.tag }}" \
+          shopt -s nullglob
+          assets=(
+            build/release/*.dmg
+            build/release/*.zip
+            build/release/*.tar.gz
+            build/release/*.exe
+            build/release/*.msi
+            build/release/SHA256SUMS.txt
+          )
+          gh release create "${{ needs.prepare.outputs.tag }}" \
+            "${assets[@]}" \
+            --title "Antigravity View ${{ needs.prepare.outputs.tag }}" \
             --notes-file "build/release/RELEASE_NOTES.md" \
             --latest
 
-      - name: Upload workflow build artifacts
-        if: steps.gate.outputs.should_release == 'true'
+      - name: Upload combined workflow release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: antigravity-view-${{ steps.ver.outputs.tag }}-macos
+          name: antigravity-view-${{ needs.prepare.outputs.tag }}-all
           path: |
             build/release/*.dmg
             build/release/*.zip
             build/release/*.tar.gz
+            build/release/*.exe
+            build/release/*.msi
             build/release/SHA256SUMS.txt
             build/release/RELEASE_NOTES.md
           retention-days: 30

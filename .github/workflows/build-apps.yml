@@ -1,0 +1,127 @@
+name: Build Desktop Apps (macOS & Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform(s) to build"
+        required: true
+        default: "windows"
+        type: choice
+        options:
+          - windows
+          - macos
+          - all
+      version:
+        description: "Optional version override (leave blank to use package.json)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: build-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build Windows App (.exe / .msi)
+    if: inputs.platform == 'windows' || inputs.platform == 'all'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build & package Windows application
+        shell: pwsh
+        run: |
+          $argsList = @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", "scripts/package-release.ps1",
+            "-BuildNumber", "${{ github.run_number }}",
+            "-OutDir", "build/release"
+          )
+          if ("${{ inputs.version }}" -ne "") {
+            $argsList += @("-Version", "${{ inputs.version }}")
+          }
+          pwsh @argsList
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-view-windows-${{ github.run_number }}
+          path: |
+            build/release/*.exe
+            build/release/*.msi
+            build/release/*.zip
+            build/release/SHA256SUMS*.txt
+          retention-days: 30
+
+  build-macos:
+    name: Build macOS App (.dmg / .zip)
+    if: inputs.platform == 'macos' || inputs.platform == 'all'
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build & package macOS application
+        run: |
+          bash scripts/package-release.sh \
+            "${{ inputs.version }}" \
+            "${{ github.run_number }}" \
+            "build/release"
+
+      - name: Upload macOS installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-view-macos-${{ github.run_number }}
+          path: |
+            build/release/*.dmg
+            build/release/*.zip
+            build/release/*.tar.gz
+            build/release/SHA256SUMS*.txt
+          retention-days: 30

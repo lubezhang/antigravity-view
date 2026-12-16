@@ -4,14 +4,20 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="${1:-0.6.0}"
+DEFAULT_VERSION="$(python3 -c 'import json; print(json.load(open("package.json", encoding="utf-8"))["version"])' 2>/dev/null || echo "0.6.0")"
+VERSION="${1:-$DEFAULT_VERSION}"
 VERSION="${VERSION#v}"
 BUILD_NUMBER="${2:-1}"
 OUT_DIR="${3:-$ROOT_DIR/build/release}"
-ARCH="$(uname -m)"
+TARGET_TRIPLE="${TARGET_TRIPLE:-$(rustc -vV | awk '/^host:/ { print $2 }')}"
+case "$TARGET_TRIPLE" in
+    aarch64-*) ARCH="arm64" ;;
+    x86_64-*)  ARCH="x86_64" ;;
+    *)         ARCH="$(uname -m)" ;;
+esac
 
-echo "==> Packaging Antigravity View v${VERSION} (build ${BUILD_NUMBER}, arch ${ARCH})..."
-APP_VERSION="$VERSION" APP_BUILD_NUMBER="$BUILD_NUMBER" bash "$ROOT_DIR/scripts/bundle-app.sh" release
+echo "==> Packaging Antigravity View v${VERSION} (build ${BUILD_NUMBER}, target ${TARGET_TRIPLE}, arch ${ARCH})..."
+APP_VERSION="$VERSION" APP_BUILD_NUMBER="$BUILD_NUMBER" TARGET_TRIPLE="$TARGET_TRIPLE" bash "$ROOT_DIR/scripts/bundle-app.sh" release
 
 APP_DIR="$ROOT_DIR/build/Antigravity View.app"
 CLI_BIN="$APP_DIR/Contents/MacOS/antigravity-view-cli"
@@ -52,6 +58,7 @@ echo "==> Generating SHA256SUMS.txt"
 (
     cd "$OUT_DIR"
     shasum -a 256 "$DMG_NAME" "$ZIP_NAME" $([ -f "$CLI_TAR_NAME" ] && echo "$CLI_TAR_NAME") > SHA256SUMS.txt
+    cp SHA256SUMS.txt "SHA256SUMS-macos-${ARCH}.txt"
 )
 
 echo "==> Release artifacts ready in: $OUT_DIR"
