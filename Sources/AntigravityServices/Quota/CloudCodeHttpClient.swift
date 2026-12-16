@@ -1,13 +1,29 @@
 import AntigravityCore
 import Foundation
 
-public struct LoadCodeAssistResult: Sendable {
+public struct LoadCodeAssistResult: Sendable, Equatable {
     public var projectId: String?
     public var subscriptionTier: String?
     public var tierId: String?
     public var isGcpTos: Bool
     public var credits: [CreditInfo]
     public var onboardTierCandidate: String?
+
+    public init(
+        projectId: String? = nil,
+        subscriptionTier: String? = nil,
+        tierId: String? = nil,
+        isGcpTos: Bool = false,
+        credits: [CreditInfo] = [],
+        onboardTierCandidate: String? = nil
+    ) {
+        self.projectId = projectId
+        self.subscriptionTier = subscriptionTier
+        self.tierId = tierId
+        self.isGcpTos = isGcpTos
+        self.credits = credits
+        self.onboardTierCandidate = onboardTierCandidate
+    }
 }
 
 /// Cloud Code HTTP API client (`loadCodeAssist`, `onboardUser` 500ms polling, `fetchAvailableModels`, `retrieveUserQuotaSummary`).
@@ -84,14 +100,136 @@ public final class CloudCodeHttpClient: Sendable {
         return meta
     }
 
+    public static func fallbackBaseURL(for primaryBaseURL: String) -> String? {
+        let env = ProcessInfo.processInfo.environment
+        if let ov = env["ANTIGRAVITY_CLOUD_CODE_URL_OVERRIDE"]?.trimmingCharacters(in: .whitespacesAndNewlines), !ov.isEmpty {
+            return nil
+        }
+        if primaryBaseURL == dailyBaseURL { return prodBaseURL }
+        if primaryBaseURL == prodBaseURL { return dailyBaseURL }
+        return nil
+    }
+
+    public static func makeSession(proxyEnv: [String: String]) -> (session: URLSession, shouldInvalidate: Bool) {
+        guard !proxyEnv.isEmpty else { return (.shared, false) }
+        let noProxy = (proxyEnv["NO_PROXY"] ?? proxyEnv["no_proxy"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if noProxy == "*" {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.connectionProxyDictionary = [:]
+            return (URLSession(configuration: cfg), true)
+        }
+        let rawProxy = proxyEnv["HTTPS_PROXY"]
+            ?? proxyEnv["https_proxy"]
+            ?? proxyEnv["HTTP_PROXY"]
+            ?? proxyEnv["http_proxy"]
+            ?? proxyEnv["ALL_PROXY"]
+            ?? proxyEnv["all_proxy"]
+        if let rawProxy, let dict = parseProxyDictionary(rawProxy) {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.connectionProxyDictionary = dict
+            return (URLSession(configuration: cfg), true)
+        }
+        return (.shared, false)
+    }
+
+    private static func parseProxyDictionary(_ raw: String) -> [AnyHashable: Any]? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalized = trimmed.contains("://") ? trimmed : "http://\(trimmed)"
+        guard let comps = URLComponents(string: normalized),
+              let host = comps.host, !host.isEmpty,
+              let port = comps.port, port > 0 else {
+            return nil
+        }
+        let scheme = (comps.scheme ?? "http").lowercased()
+        if scheme.hasPrefix("socks") {
+            return [
+                kCFNetworkProxiesSOCKSEnable as String: 1,
+                kCFNetworkProxiesSOCKSProxy as String: host,
+                kCFNetworkProxiesSOCKSPort as String: port
+            ]
+        }
+        return [
+            kCFNetworkProxiesHTTPEnable as String: 1,
+            kCFNetworkProxiesHTTPProxy as String: host,
+            kCFNetworkProxiesHTTPPort as String: port,
+            kCFNetworkProxiesHTTPSEnable as String: 1,
+            kCFNetworkProxiesHTTPSProxy as String: host,
+            kCFNetworkProxiesHTTPSPort as String: port
+        ]
+    }
+
     public func loadCodeAssist(
         accessToken: String,
         projectId: String?,
         isGcpTos: Bool,
         timeoutSeconds: TimeInterval = 15,
-        session: URLSession = .shared
+        session: URLSession? = nil,
+        proxyEnv: [String: String] = [:]
     ) async throws -> LoadCodeAssistResult {
-        let baseURL = Self.resolveBaseURL(isGcpTos: isGcpTos, projectId: projectId)
+        let resolvedSession: URLSession
+        let shouldInvalidate: Bool
+        if let session {
+            resolvedSession = session
+            shouldInvalidate = false
+        } else {
+            let built = Self.makeSession(proxyEnv: proxyEnv)
+            resolvedSession = built.session
+            shouldInvalidate = built.shouldInvalidate
+        }
+        defer {
+            if shouldInvalidate {
+                resolvedSession.finishTasksAndInvalidate()
+            }
+        }
+
+        let primaryBaseURL = Self.resolveBaseURL(isGcpTos: isGcpTos, projectId: projectId)
+        do {
+            let primaryResult = try await performLoadCodeAssist(
+                baseURL: primaryBaseURL,
+                accessToken: accessToken,
+                projectId: projectId,
+                isGcpTos: isGcpTos,
+                timeoutSeconds: timeoutSeconds,
+                session: resolvedSession
+            )
+            if !TierNormalizer.isValidTierString(primaryResult.subscriptionTier),
+               let altBaseURL = Self.fallbackBaseURL(for: primaryBaseURL),
+               let altResult = try? await performLoadCodeAssist(
+                baseURL: altBaseURL,
+                accessToken: accessToken,
+                projectId: primaryResult.projectId ?? projectId,
+                isGcpTos: primaryResult.isGcpTos,
+                timeoutSeconds: timeoutSeconds,
+                session: resolvedSession
+               ),
+               TierNormalizer.isValidTierString(altResult.subscriptionTier) {
+                return altResult
+            }
+            return primaryResult
+        } catch {
+            if let altBaseURL = Self.fallbackBaseURL(for: primaryBaseURL) {
+                return try await performLoadCodeAssist(
+                    baseURL: altBaseURL,
+                    accessToken: accessToken,
+                    projectId: projectId,
+                    isGcpTos: isGcpTos,
+                    timeoutSeconds: timeoutSeconds,
+                    session: resolvedSession
+                )
+            }
+            throw error
+        }
+    }
+
+    private func performLoadCodeAssist(
+        baseURL: String,
+        accessToken: String,
+        projectId: String?,
+        isGcpTos: Bool,
+        timeoutSeconds: TimeInterval,
+        session: URLSession
+    ) async throws -> LoadCodeAssistResult {
         let ideVer = Self.effectiveIdeVersion()
         var body: [String: Any] = [
             "metadata": Self.buildMetadata(ideVersion: ideVer, projectId: projectId),
@@ -117,17 +255,36 @@ public final class CloudCodeHttpClient: Sendable {
         guard (200..<300).contains(status) else {
             throw parseGoogleAPIError(status: status, data: data, email: nil)
         }
+        return Self.parseLoadCodeAssistResponse(
+            data: data,
+            fallbackProjectId: projectId,
+            fallbackIsGcpTos: isGcpTos
+        )
+    }
+
+    public static func parseLoadCodeAssistResponse(
+        data: Data,
+        fallbackProjectId: String?,
+        fallbackIsGcpTos: Bool
+    ) -> LoadCodeAssistResult {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return LoadCodeAssistResult(projectId: projectId, subscriptionTier: nil, tierId: nil, isGcpTos: isGcpTos, credits: [], onboardTierCandidate: nil)
+            return LoadCodeAssistResult(
+                projectId: TokenData.sanitizeProjectId(fallbackProjectId),
+                subscriptionTier: nil,
+                tierId: nil,
+                isGcpTos: fallbackIsGcpTos,
+                credits: [],
+                onboardTierCandidate: nil
+            )
         }
 
-        let extractedProject = extractProjectId(from: obj["cloudaicompanionProject"]) ?? TokenData.sanitizeProjectId(projectId)
+        let extractedProject = extractProjectId(from: obj["cloudaicompanionProject"]) ?? TokenData.sanitizeProjectId(fallbackProjectId)
         let paidTier = obj["paidTier"] as? [String: Any]
         let currentTier = obj["currentTier"] as? [String: Any]
         let allowedTiers = (obj["allowedTiers"] as? [[String: Any]]) ?? []
 
         let subTier = pickValidTier(from: paidTier) ?? pickValidTier(from: currentTier)
-        let tierId = (paidTier?["id"] as? String) ?? (currentTier?["id"] as? String)
+        let tierId = nonEmptyString(paidTier?["id"]) ?? nonEmptyString(currentTier?["id"])
 
         var resolvedGcpTos = false
         if let u = currentTier?["usesGcpTos"] as? Bool {
@@ -202,7 +359,7 @@ public final class CloudCodeHttpClient: Sendable {
         for _ in 0..<20 {
             if (opObj["done"] as? Bool) == true {
                 if let inner = opObj["response"] as? [String: Any] {
-                    return extractProjectId(from: inner["cloudaicompanionProject"])
+                    return Self.extractProjectId(from: inner["cloudaicompanionProject"])
                 }
                 return nil
             }
@@ -226,8 +383,25 @@ public final class CloudCodeHttpClient: Sendable {
     /// Full legacy Cloud Code HTTP quota fetch (`loadCodeAssist` -> `onboardUser` -> `fetchAvailableModels` -> `retrieveUserQuotaSummary`).
     public func fetchQuota(
         account: Account,
-        session: URLSession = .shared
+        session: URLSession? = nil,
+        proxyEnv: [String: String] = [:]
     ) async throws -> (quota: QuotaData, updatedProjectId: String?, updatedIsGcpTos: Bool, quotaError: QuotaErrorInfo?) {
+        let resolvedSession: URLSession
+        let shouldInvalidate: Bool
+        if let session {
+            resolvedSession = session
+            shouldInvalidate = false
+        } else {
+            let built = Self.makeSession(proxyEnv: proxyEnv)
+            resolvedSession = built.session
+            shouldInvalidate = built.shouldInvalidate
+        }
+        defer {
+            if shouldInvalidate {
+                resolvedSession.finishTasksAndInvalidate()
+            }
+        }
+
         let nowSec = Int64(Date().timeIntervalSince1970)
         var projectId = TokenData.sanitizeProjectId(account.token.projectId)
         var isGcpTos = account.token.isGcpTos
@@ -236,15 +410,19 @@ public final class CloudCodeHttpClient: Sendable {
         var credits = account.quota?.credits ?? []
 
         // 1. loadCodeAssist
-        if let assist = try? await loadCodeAssist(accessToken: account.token.accessToken, projectId: projectId, isGcpTos: isGcpTos, session: session) {
+        if let assist = try? await loadCodeAssist(accessToken: account.token.accessToken, projectId: projectId, isGcpTos: isGcpTos, session: resolvedSession) {
             if let p = assist.projectId { projectId = p }
             isGcpTos = assist.isGcpTos
-            if TierNormalizer.isValidTierString(assist.subscriptionTier) { subTier = assist.subscriptionTier }
-            if let tid = assist.tierId, !tid.isEmpty { tierId = tid }
+            if TierNormalizer.isValidTierString(assist.subscriptionTier) {
+                subTier = assist.subscriptionTier
+                tierId = assist.tierId
+            } else if let tid = assist.tierId, !tid.isEmpty {
+                tierId = tid
+            }
             if !assist.credits.isEmpty { credits = assist.credits }
 
             if projectId == nil, let candTier = assist.onboardTierCandidate {
-                if let onboarded = await onboardUserIfNeeded(accessToken: account.token.accessToken, tierId: candTier, projectId: nil, isGcpTos: isGcpTos, session: session) {
+                if let onboarded = await onboardUserIfNeeded(accessToken: account.token.accessToken, tierId: candTier, projectId: nil, isGcpTos: isGcpTos, session: resolvedSession) {
                     projectId = onboarded
                 }
             }
@@ -270,7 +448,7 @@ public final class CloudCodeHttpClient: Sendable {
             req.httpBody = reqBody
 
             do {
-                let (data, resp) = try await session.data(for: req)
+                let (data, resp) = try await resolvedSession.data(for: req)
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if (200..<300).contains(status) {
                     models = parseAvailableModels(data: data)
@@ -322,7 +500,7 @@ public final class CloudCodeHttpClient: Sendable {
         sumReq.setValue(Self.cloudCodeUserAgent(ideVersion: ideVer), forHTTPHeaderField: "User-Agent")
         sumReq.httpBody = reqBody
 
-        if let (sData, sResp) = try? await session.data(for: sumReq),
+        if let (sData, sResp) = try? await resolvedSession.data(for: sumReq),
            let sStatus = (sResp as? HTTPURLResponse)?.statusCode, (200..<300).contains(sStatus),
            let parsed = Self.parseQuotaSummaryJSON(data: sData) {
             summaryGroups = parsed.groups
@@ -510,17 +688,31 @@ public final class CloudCodeHttpClient: Sendable {
         return NSError(domain: "CloudCodeHttpClient", code: status, userInfo: [NSLocalizedDescriptionKey: info.message])
     }
 
-    private func extractProjectId(from any: Any?) -> String? {
+    private static func extractProjectId(from any: Any?) -> String? {
         if let s = any as? String { return TokenData.sanitizeProjectId(s) }
         if let d = any as? [String: Any], let id = d["id"] as? String { return TokenData.sanitizeProjectId(id) }
         return nil
     }
 
-    private func pickValidTier(from tierDict: [String: Any]?) -> String? {
+    private static func nonEmptyString(_ value: Any?) -> String? {
+        guard let raw = value as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func pickValidTier(from tierDict: [String: Any]?) -> String? {
         guard let d = tierDict else { return nil }
-        for key in ["id", "clientExperienceTag", "name", "description"] {
-            if let v = d[key] as? String, TierNormalizer.isValidTierString(v) {
-                return v.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidateKeys = ["id", "clientExperienceTag", "name", "description"]
+        for key in candidateKeys {
+            if let v = nonEmptyString(d[key]),
+               TierNormalizer.isValidTierString(v),
+               TierNormalizer.normalize(v).tierClass != .unknown {
+                return v
+            }
+        }
+        for key in candidateKeys {
+            if let v = nonEmptyString(d[key]), TierNormalizer.isValidTierString(v) {
+                return v
             }
         }
         return nil

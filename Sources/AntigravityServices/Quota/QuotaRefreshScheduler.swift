@@ -93,6 +93,18 @@ public actor QuotaRefreshScheduler {
         var mergedQuota = quota
         if !TierNormalizer.isValidTierString(mergedQuota.subscriptionTier) {
             mergedQuota.subscriptionTier = target.quota?.subscriptionTier
+            if (mergedQuota.tierId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                mergedQuota.tierId = target.quota?.tierId
+            }
+        }
+        if mergedQuota.credits.isEmpty, let oldCredits = target.quota?.credits, !oldCredits.isEmpty {
+            mergedQuota.credits = oldCredits
+        }
+        if mergedQuota.projectId == nil {
+            mergedQuota.projectId = target.quota?.projectId ?? target.token.projectId
+        }
+        if !mergedQuota.isGcpTos, target.token.isGcpTos {
+            mergedQuota.isGcpTos = true
         }
         target.quota = mergedQuota
         target.usageUpdatedAt = Int64(Date().timeIntervalSince1970)
@@ -181,6 +193,12 @@ public actor QuotaRefreshScheduler {
         do {
             let cliRes = try await agyFetcher.fetch(account: account, proxyEnv: proxyEnv)
             if let renewed = cliRes.renewedToken { account.token = renewed }
+            if let updatedProjectId = cliRes.updatedProjectId {
+                account.token.projectId = updatedProjectId
+            }
+            if let updatedIsGcpTos = cliRes.updatedIsGcpTos {
+                account.token.isGcpTos = account.token.projectId == nil ? false : updatedIsGcpTos
+            }
             account.quota = cliRes.quota
             account.usageUpdatedAt = nowSec
             account.quotaError = nil
@@ -207,7 +225,7 @@ public actor QuotaRefreshScheduler {
 
             // Channel 2: Cloud Code HTTP API fallback
             do {
-                let httpRes = try await cloudCodeClient.fetchQuota(account: account)
+                let httpRes = try await cloudCodeClient.fetchQuota(account: account, proxyEnv: proxyEnv)
                 account.token.projectId = httpRes.updatedProjectId
                 account.token.isGcpTos = httpRes.updatedIsGcpTos
                 account.quota = httpRes.quota

@@ -5,6 +5,30 @@ import Foundation
 public struct AgyCliQuotaResult: Sendable {
     public let quota: QuotaData
     public let renewedToken: TokenData?
+    public let updatedProjectId: String?
+    public let updatedIsGcpTos: Bool?
+
+    public init(
+        quota: QuotaData,
+        renewedToken: TokenData? = nil,
+        updatedProjectId: String? = nil,
+        updatedIsGcpTos: Bool? = nil
+    ) {
+        self.quota = quota
+        self.renewedToken = renewedToken
+        self.updatedProjectId = updatedProjectId
+        self.updatedIsGcpTos = updatedIsGcpTos
+    }
+}
+
+public struct MergedSubscriptionMetadata: Sendable, Equatable {
+    public let subscriptionTier: String?
+    public let tierId: String?
+    public let projectId: String?
+    public let isGcpTos: Bool
+    public let credits: [CreditInfo]
+    public let updatedProjectId: String?
+    public let updatedIsGcpTos: Bool?
 }
 
 public enum AgyCliQuotaError: Error, LocalizedError, Sendable {
@@ -109,7 +133,7 @@ public actor AgyCliQuotaFetcher {
         for (k, v) in proxyEnv { env[k] = v }
 
         // Command 1: `agy usage --json` (30s timeout)
-        let usageOut = try runAgyCommand(agyPath: agyPath, args: ["usage", "--json"], cwd: tempHome, env: env, timeoutSeconds: 30)
+        let usageOut = try Self.runAgyCommand(agyPath: agyPath, args: ["usage", "--json"], cwd: tempHome, env: env, timeoutSeconds: 30)
         guard usageOut.exitCode == 0 else {
             let combined = usageOut.stdout + "\n" + usageOut.stderr
             let reason = Self.classifyCliError(combined)
@@ -125,42 +149,56 @@ public actor AgyCliQuotaFetcher {
             throw AgyCliQuotaError.classified(reason: "invalid_usage_json", detail: redacted, exitCode: 0, cliPath: agyPath)
         }
 
-        // Command 2: `agy -p /credits --output-format json --print-timeout 10s` (12s timeout; non-fatal)
-        var credits = account.quota?.credits ?? []
-        if let credOut = try? runAgyCommand(agyPath: agyPath, args: ["-p", "/credits", "--output-format", "json", "--print-timeout", "10s"], cwd: tempHome, env: env, timeoutSeconds: 12),
+        // Read back renewed token if `agy usage` refreshed it, so loadCodeAssist uses the latest access token.
+        let renewedAfterUsage = readRenewedToken(from: tokenFile, original: account.token)
+        let tokenForAssist = renewedAfterUsage ?? account.token
+
+        // Run Command 2 (`/credits`) and `loadCodeAssist` concurrently so subscription tier stays fresh without extra latency.
+        let creditsTask = Task.detached(priority: .userInitiated) { () -> (exitCode: Int32, stdout: String, stderr: String)? in
+            try? Self.runAgyCommand(
+                agyPath: agyPath,
+                args: ["-p", "/credits", "--output-format", "json", "--print-timeout", "10s"],
+                cwd: tempHome,
+                env: env,
+                timeoutSeconds: 12
+            )
+        }
+        async let assistTask: LoadCodeAssistResult? = try? await cloudCodeClient.loadCodeAssist(
+            accessToken: tokenForAssist.accessToken,
+            projectId: tokenForAssist.projectId,
+            isGcpTos: tokenForAssist.isGcpTos,
+            timeoutSeconds: 8,
+            proxyEnv: proxyEnv
+        )
+
+        var cliCredits: [CreditInfo]?
+        if let credOut = await creditsTask.value,
            credOut.exitCode == 0,
            (try? verifyCliLogIdentity(profileDir: profileDir, expectedEmail: account.email)) != nil,
            let remainingCredits = Self.parseCreditsCommandJSON(credOut.stdout) {
-            credits = [CreditInfo(creditType: "AI_CREDITS", creditAmount: "\(remainingCredits)", minimumCreditAmountForUsage: nil)]
+            cliCredits = [CreditInfo(creditType: "AI_CREDITS", creditAmount: "\(remainingCredits)", minimumCreditAmountForUsage: nil)]
         }
 
-        // Read back renewed token if CLI refreshed it
-        let renewed = readRenewedToken(from: tokenFile, original: account.token)
+        let assistResult = await assistTask
+        let renewed = readRenewedToken(from: tokenFile, original: account.token) ?? renewedAfterUsage
         let effectiveToken = renewed ?? account.token
 
-        // Fill missing subscription tier via lightweight 5s loadCodeAssist
-        var subTier = account.quota?.subscriptionTier
-        var tierId = account.quota?.tierId
-        if !TierNormalizer.isValidTierString(subTier),
-           let assist = try? await cloudCodeClient.loadCodeAssist(
-            accessToken: effectiveToken.accessToken,
-            projectId: effectiveToken.projectId,
-            isGcpTos: effectiveToken.isGcpTos,
-            timeoutSeconds: 5
-           ) {
-            if TierNormalizer.isValidTierString(assist.subscriptionTier) { subTier = assist.subscriptionTier }
-            if let tid = assist.tierId, !tid.isEmpty { tierId = tid }
-        }
+        let merged = Self.mergeSubscriptionMetadata(
+            existingQuota: account.quota,
+            effectiveToken: effectiveToken,
+            cliCredits: cliCredits,
+            assist: assistResult
+        )
 
         let nowSec = Int64(Date().timeIntervalSince1970)
         let quota = QuotaData(
             models: parsedSummary.bucketModels,
             quotaSummaryGroups: parsedSummary.groups,
-            credits: credits,
-            subscriptionTier: subTier,
-            tierId: tierId,
-            isGcpTos: effectiveToken.isGcpTos,
-            projectId: effectiveToken.projectId,
+            credits: merged.credits,
+            subscriptionTier: merged.subscriptionTier,
+            tierId: merged.tierId,
+            isGcpTos: merged.isGcpTos,
+            projectId: merged.projectId,
             isForbidden: false,
             queriedWithAgy: true,
             quotaDataStale: false,
@@ -168,7 +206,56 @@ public actor AgyCliQuotaFetcher {
             quotaSummaryUpdatedAt: nowSec,
             lastUpdated: nowSec
         )
-        return AgyCliQuotaResult(quota: quota, renewedToken: renewed)
+        return AgyCliQuotaResult(
+            quota: quota,
+            renewedToken: renewed,
+            updatedProjectId: merged.updatedProjectId,
+            updatedIsGcpTos: merged.updatedIsGcpTos
+        )
+    }
+
+    public static func mergeSubscriptionMetadata(
+        existingQuota: QuotaData?,
+        effectiveToken: TokenData,
+        cliCredits: [CreditInfo]?,
+        assist: LoadCodeAssistResult?
+    ) -> MergedSubscriptionMetadata {
+        var subTier = existingQuota?.subscriptionTier
+        var tierId = existingQuota?.tierId
+        var projectId = TokenData.sanitizeProjectId(effectiveToken.projectId)
+        var isGcpTos = effectiveToken.isGcpTos
+        var credits = cliCredits ?? (existingQuota?.credits ?? [])
+        var updatedProjectId: String?
+        var updatedIsGcpTos: Bool?
+
+        if let assist {
+            if TierNormalizer.isValidTierString(assist.subscriptionTier) {
+                subTier = assist.subscriptionTier
+                tierId = assist.tierId
+            } else if let tid = assist.tierId?.trimmingCharacters(in: .whitespacesAndNewlines), !tid.isEmpty {
+                tierId = tid
+            }
+            if let assistProject = TokenData.sanitizeProjectId(assist.projectId) {
+                projectId = assistProject
+                updatedProjectId = assistProject
+            }
+            let resolvedGcpTos = projectId == nil ? false : assist.isGcpTos
+            isGcpTos = resolvedGcpTos
+            updatedIsGcpTos = resolvedGcpTos
+            if cliCredits == nil, !assist.credits.isEmpty {
+                credits = assist.credits
+            }
+        }
+
+        return MergedSubscriptionMetadata(
+            subscriptionTier: subTier,
+            tierId: tierId,
+            projectId: projectId,
+            isGcpTos: isGcpTos,
+            credits: credits,
+            updatedProjectId: updatedProjectId,
+            updatedIsGcpTos: updatedIsGcpTos
+        )
     }
 
     private func loadOrCreateInstallationId(accountId: String) throws -> String {
@@ -240,7 +327,7 @@ public actor AgyCliQuotaFetcher {
         func get() -> Data { lock.lock(); defer { lock.unlock() }; return data }
     }
 
-    private func runAgyCommand(
+    private static func runAgyCommand(
         agyPath: String,
         args: [String],
         cwd: URL,

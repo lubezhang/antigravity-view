@@ -656,4 +656,131 @@ struct AntigravityServicesPhase1Tests {
         )
         #expect(abs(call.cacheHitRate - 0.975) < 0.0001)
     }
+
+    @Test("CloudCodeHttpClient parses loadCodeAssist tiers and AgyCliQuotaFetcher updates changed tiers on refresh")
+    func testSubscriptionTierRefreshUpdates() {
+        // 1. Upgraded from FREE -> PRO via paidTier
+        let proJSON = Data("""
+        {
+          "cloudaicompanionProject": "proj-pro-123",
+          "paidTier": {
+            "id": "g1-pro-tier",
+            "name": "Google AI Pro",
+            "availableCredits": [{"creditType": "AI_CREDITS", "creditAmount": "120"}]
+          },
+          "currentTier": {
+            "id": "free-tier",
+            "name": "Free",
+            "usesGcpTos": false
+          }
+        }
+        """.utf8)
+        let proAssist = CloudCodeHttpClient.parseLoadCodeAssistResponse(
+            data: proJSON,
+            fallbackProjectId: nil,
+            fallbackIsGcpTos: false
+        )
+        #expect(proAssist.subscriptionTier == "g1-pro-tier")
+        #expect(proAssist.tierId == "g1-pro-tier")
+        #expect(proAssist.projectId == "proj-pro-123")
+        #expect(proAssist.credits.first?.creditAmount == "120")
+
+        let existingFreeQuota = QuotaData(
+            models: [],
+            credits: [CreditInfo(creditType: "AI_CREDITS", creditAmount: "10")],
+            subscriptionTier: "free-tier",
+            tierId: "free-tier"
+        )
+        let token = TokenData(accessToken: "ya29.test", refreshToken: "1//rt")
+        let upgraded = AgyCliQuotaFetcher.mergeSubscriptionMetadata(
+            existingQuota: existingFreeQuota,
+            effectiveToken: token,
+            cliCredits: nil,
+            assist: proAssist
+        )
+        #expect(upgraded.subscriptionTier == "g1-pro-tier")
+        #expect(TierNormalizer.normalize(upgraded.subscriptionTier).tierClass == .pro)
+        #expect(upgraded.tierId == "g1-pro-tier")
+        #expect(upgraded.updatedProjectId == "proj-pro-123")
+        #expect(upgraded.credits.first?.creditAmount == "120")
+
+        // 2. Upgraded from PRO -> ULTRA when id is opaque but name carries known Ultra tier
+        let ultraJSON = Data("""
+        {
+          "cloudaicompanionProject": {"id": "proj-ultra-456"},
+          "paidTier": {
+            "id": "opaque-internal-sku-99",
+            "name": "Google AI Ultra 20x"
+          },
+          "currentTier": {
+            "id": "standard-tier",
+            "usesGcpTos": true
+          }
+        }
+        """.utf8)
+        let ultraAssist = CloudCodeHttpClient.parseLoadCodeAssistResponse(
+            data: ultraJSON,
+            fallbackProjectId: nil,
+            fallbackIsGcpTos: false
+        )
+        #expect(ultraAssist.subscriptionTier == "Google AI Ultra 20x")
+        #expect(TierNormalizer.normalize(ultraAssist.subscriptionTier) == .init(tierClass: .ultra, label: "ULTRA 20X"))
+        #expect(ultraAssist.isGcpTos == true)
+
+        let existingProQuota = QuotaData(subscriptionTier: "g1-pro-tier", tierId: "g1-pro-tier")
+        let toUltra = AgyCliQuotaFetcher.mergeSubscriptionMetadata(
+            existingQuota: existingProQuota,
+            effectiveToken: token,
+            cliCredits: [CreditInfo(creditType: "AI_CREDITS", creditAmount: "500")],
+            assist: ultraAssist
+        )
+        #expect(toUltra.subscriptionTier == "Google AI Ultra 20x")
+        #expect(TierNormalizer.normalize(toUltra.subscriptionTier).tierClass == .ultra)
+        #expect(toUltra.credits.first?.creditAmount == "500") // CLI credits take precedence over assist credits
+        #expect(toUltra.updatedIsGcpTos == true)
+
+        // 3. Downgraded from PRO -> FREE when paidTier is absent
+        let freeJSON = Data("""
+        {
+          "currentTier": {
+            "id": "free-tier",
+            "name": "Free"
+          }
+        }
+        """.utf8)
+        let freeAssist = CloudCodeHttpClient.parseLoadCodeAssistResponse(
+            data: freeJSON,
+            fallbackProjectId: nil,
+            fallbackIsGcpTos: false
+        )
+        let downgraded = AgyCliQuotaFetcher.mergeSubscriptionMetadata(
+            existingQuota: existingProQuota,
+            effectiveToken: token,
+            cliCredits: nil,
+            assist: freeAssist
+        )
+        #expect(downgraded.subscriptionTier == "free-tier")
+        #expect(TierNormalizer.normalize(downgraded.subscriptionTier).tierClass == .free)
+        #expect(downgraded.tierId == "free-tier")
+
+        // 4. Preserves existing valid tier when loadCodeAssist fails or returns unknown
+        let preservedOnNil = AgyCliQuotaFetcher.mergeSubscriptionMetadata(
+            existingQuota: existingProQuota,
+            effectiveToken: token,
+            cliCredits: nil,
+            assist: nil
+        )
+        #expect(preservedOnNil.subscriptionTier == "g1-pro-tier")
+        #expect(preservedOnNil.tierId == "g1-pro-tier")
+
+        let unknownAssist = LoadCodeAssistResult(subscriptionTier: "unknown", tierId: nil)
+        let preservedOnUnknown = AgyCliQuotaFetcher.mergeSubscriptionMetadata(
+            existingQuota: existingProQuota,
+            effectiveToken: token,
+            cliCredits: nil,
+            assist: unknownAssist
+        )
+        #expect(preservedOnUnknown.subscriptionTier == "g1-pro-tier")
+        #expect(preservedOnUnknown.tierId == "g1-pro-tier")
+    }
 }
