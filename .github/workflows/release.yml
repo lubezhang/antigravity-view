@@ -1,10 +1,6 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "CHANGELOG.md"
   workflow_dispatch:
     inputs:
       bump:
@@ -74,11 +70,21 @@ jobs:
           fi
 
   build-macos:
-    name: Build & Package (macOS · Tauri 2)
-    timeout-minutes: 35
+    name: Build & Package (macOS ${{ matrix.arch }} · Tauri 2)
+    timeout-minutes: 40
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: macos-15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+            run_tests: true
+          - target: x86_64-apple-darwin
+            arch: x86_64
+            run_tests: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -96,12 +102,14 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-          shared-key: tauri2-workspace
+          shared-key: tauri2-workspace-macos-${{ matrix.arch }}
           cache-on-failure: true
 
       - name: Install frontend dependencies
@@ -110,10 +118,16 @@ jobs:
       - name: Build frontend & run Rust workspace unit tests
         run: |
           pnpm build
-          bash scripts/build-sidecar.sh debug
-          cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
+          if [ "${{ matrix.run_tests }}" = "true" ]; then
+            bash scripts/build-sidecar.sh debug "${{ matrix.target }}"
+            cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins
+          fi
 
       - name: Build & package macOS release artifacts
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           bash scripts/package-release.sh \
             "${{ needs.prepare.outputs.version }}" \
@@ -123,11 +137,12 @@ jobs:
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-macos
+          name: release-macos-${{ matrix.arch }}
           path: |
             build/release/*.dmg
             build/release/*.zip
             build/release/*.tar.gz
+            build/release/*.sig
             build/release/SHA256SUMS-macos-*.txt
           retention-days: 7
 
@@ -175,6 +190,9 @@ jobs:
 
       - name: Build & package Windows release artifacts
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 `
@@ -185,11 +203,12 @@ jobs:
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-windows
+          name: release-windows-x64
           path: |
             build/release/*.exe
             build/release/*.msi
             build/release/*.zip
+            build/release/*.sig
             build/release/SHA256SUMS-windows-*.txt
           retention-days: 7
 
@@ -235,10 +254,28 @@ jobs:
             --sha256-file "build/release/SHA256SUMS.txt" \
             --out "build/release/RELEASE_NOTES.md"
 
-      - name: Update CHANGELOG.md, commit & create git tag
+      - name: Generate Tauri updater manifest (latest.json)
+        run: |
+          shopt -s nullglob
+          sig_files=(build/release/*.sig)
+          if [ ${#sig_files[@]} -gt 0 ]; then
+            python3 scripts/generate-updater-manifest.py \
+              --version "${{ needs.prepare.outputs.version }}" \
+              --repo "${{ github.repository }}" \
+              --artifacts-dir "build/release" \
+              --release-notes "build/release/RELEASE_NOTES.md" \
+              --required-platforms "darwin-aarch64,darwin-x86_64,windows-x86_64" \
+              --out "build/release/latest.json"
+          else
+            echo "::warning::No .sig files found (TAURI_SIGNING_PRIVATE_KEY not configured); skipping latest.json generation."
+          fi
+
+      - name: Sync version files, update CHANGELOG.md, commit & create git tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 scripts/sync-version.py "${{ needs.prepare.outputs.version }}"
 
           python3 scripts/release-version.py update-changelog \
             --version "${{ needs.prepare.outputs.version }}" \
@@ -246,8 +283,8 @@ jobs:
             --repo "${{ github.repository }}" \
             --changelog "CHANGELOG.md"
 
-          if ! git diff --quiet CHANGELOG.md || [ -n "$(git ls-files --others --exclude-standard CHANGELOG.md)" ]; then
-            git add CHANGELOG.md
+          git add CHANGELOG.md package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+          if ! git diff --cached --quiet; then
             git commit -m "chore(release): ${{ needs.prepare.outputs.tag }} [skip ci]"
             git pull --rebase origin main
             git push origin HEAD:main
@@ -256,23 +293,37 @@ jobs:
           git tag -a "${{ needs.prepare.outputs.tag }}" -m "Release ${{ needs.prepare.outputs.tag }}"
           git push origin "${{ needs.prepare.outputs.tag }}"
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (Draft-then-Publish atomic rollout)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           shopt -s nullglob
-          assets=(
+          binary_assets=(
             build/release/*.dmg
             build/release/*.zip
             build/release/*.tar.gz
             build/release/*.exe
             build/release/*.msi
+            build/release/*.sig
             build/release/SHA256SUMS.txt
           )
+          # Step 1: Create draft release and upload all binary & signature assets first
           gh release create "${{ needs.prepare.outputs.tag }}" \
-            "${assets[@]}" \
+            "${binary_assets[@]}" \
+            --draft \
             --title "Antigravity View ${{ needs.prepare.outputs.tag }}" \
-            --notes-file "build/release/RELEASE_NOTES.md" \
+            --notes-file "build/release/RELEASE_NOTES.md"
+
+          # Step 2: Upload latest.json only after all target binaries and signatures exist
+          if [ -f "build/release/latest.json" ]; then
+            gh release upload "${{ needs.prepare.outputs.tag }}" \
+              "build/release/latest.json" \
+              --clobber
+          fi
+
+          # Step 3: Atomically publish draft release and switch latest pointer
+          gh release edit "${{ needs.prepare.outputs.tag }}" \
+            --draft=false \
             --latest
 
       - name: Upload combined workflow release artifacts
@@ -285,6 +336,8 @@ jobs:
             build/release/*.tar.gz
             build/release/*.exe
             build/release/*.msi
+            build/release/*.sig
+            build/release/latest.json
             build/release/SHA256SUMS.txt
             build/release/RELEASE_NOTES.md
           retention-days: 30

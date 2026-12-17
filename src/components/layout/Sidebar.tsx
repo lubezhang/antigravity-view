@@ -1,13 +1,16 @@
 import { useMemo } from 'react';
 import {
+  ArrowDownToLine,
   Monitor,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  RotateCcw,
   Settings,
   Sun,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useUpdaterStore } from '@/stores/updaterStore';
 import { AppBrandIcon } from '@/components/icons/BrandIcons';
 import { AccountAvatar } from '@/components/icons/AccountAvatar';
 import { SpinnerIcon, StatusDot } from '@/components/ui/Primitives';
@@ -66,6 +69,13 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const config = useAppStore((s) => s.config);
   const updateConfig = useAppStore((s) => s.updateConfig);
   const isRunningSpeedTest = useAppStore((s) => s.isRunningSpeedTest);
+  const updaterState = useUpdaterStore((s) => s.state);
+  const setUpdaterDialogOpen = useUpdaterStore((s) => s.setDialogOpen);
+
+  const hasUpdateBadge =
+    updaterState.status === 'updateAvailable' ||
+    updaterState.status === 'downloading' ||
+    updaterState.status === 'readyToInstall';
 
   const themeMode: AppThemeMode = config?.themeMode ?? 'system';
   const privacyMode = config?.privacyMode ?? false;
@@ -254,6 +264,50 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           ))}
         </nav>
 
+        {/* Non-intrusive Update Pill above bottom bar (expanded sidebar only) */}
+        {!collapsed && hasUpdateBadge && (
+          <div className="px-2.5 pt-1.5">
+            <button
+              type="button"
+              onClick={() => setUpdaterDialogOpen(true)}
+              className="flex h-[32px] w-full items-center gap-2 rounded-[10px] border px-2.5 text-left text-[11.5px] font-medium transition-all hover:brightness-105 active:scale-[0.98]"
+              style={{
+                background:
+                  updaterState.status === 'readyToInstall'
+                    ? 'linear-gradient(135deg, color-mix(in srgb, var(--color-green) 18%, var(--bg-card)), color-mix(in srgb, var(--color-accent) 10%, var(--bg-card)))'
+                    : 'linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 18%, var(--bg-card)), color-mix(in srgb, var(--color-purple) 10%, var(--bg-card)))',
+                borderColor:
+                  updaterState.status === 'readyToInstall'
+                    ? 'color-mix(in srgb, var(--color-green) 40%, var(--border-hairline))'
+                    : 'color-mix(in srgb, var(--color-accent) 40%, var(--border-hairline))',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {updaterState.status === 'downloading' ? (
+                <SpinnerIcon size={12} color="var(--color-accent)" />
+              ) : updaterState.status === 'readyToInstall' ? (
+                <RotateCcw size={12.5} style={{ color: 'var(--color-green)' }} />
+              ) : (
+                <ArrowDownToLine size={12.5} style={{ color: 'var(--color-accent)' }} />
+              )}
+              <span className="tabular-nums min-w-0 flex-1 truncate">
+                {updaterState.status === 'updateAvailable' &&
+                  `发现新版本 v${updaterState.info.latestVersion}`}
+                {updaterState.status === 'downloading' &&
+                  (updaterState.progress.percent != null
+                    ? `下载更新 ${Math.round(updaterState.progress.percent)}%`
+                    : '正在下载更新…')}
+                {updaterState.status === 'readyToInstall' && '重启以完成更新'}
+              </span>
+              <StatusDot
+                tone={updaterState.status === 'readyToInstall' ? 'green' : 'blue'}
+                pulsing
+                size={6}
+              />
+            </button>
+          </div>
+        )}
+
         {/* Bottom Identity & Settings Bar (matching Liquid Glass design mockup) */}
         <div
           className={`mt-2 shrink-0 border-t px-2.5 py-2.5 ${collapsed ? 'flex flex-col items-center gap-2' : 'flex items-center gap-2'}`}
@@ -303,13 +357,26 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
             </button>
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
-              title="设置 (⌘,)"
+              onClick={() => (collapsed && hasUpdateBadge ? setUpdaterDialogOpen(true) : setShowSettings(true))}
+              title={collapsed && hasUpdateBadge ? '发现新版本，点击查看更新' : '设置 (⌘,)'}
               aria-label="设置"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-all hover:bg-[var(--bg-hover)] active:scale-95"
+              className="relative inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-all hover:bg-[var(--bg-hover)] active:scale-95"
               style={{ color: 'var(--text-secondary)' }}
             >
               <Settings size={14.5} strokeWidth={1.9} />
+              {hasUpdateBadge && (
+                <span
+                  aria-hidden
+                  className="absolute top-[4px] right-[4px] h-[6.5px] w-[6.5px] rounded-full"
+                  style={{
+                    backgroundColor:
+                      updaterState.status === 'readyToInstall'
+                        ? 'var(--color-green)'
+                        : 'var(--color-accent)',
+                    boxShadow: '0 0 0 2px var(--bg-canvas)',
+                  }}
+                />
+              )}
             </button>
           </div>
         </div>

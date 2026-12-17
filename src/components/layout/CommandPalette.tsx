@@ -1,6 +1,7 @@
 import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDownToLine,
   Gauge,
   KeyRound,
   PlusCircle,
@@ -12,6 +13,7 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useUpdaterStore } from '@/stores/updaterStore';
 import { NAV_ITEMS } from '@/components/layout/navConfig';
 import { getQuotaColorVar, normalizeTier } from '@/lib/format';
 import { KeyCap } from '@/components/ui/Primitives';
@@ -60,6 +62,8 @@ export function CommandPalette() {
   const startSpeedTest = useAppStore((s) => s.startSpeedTest);
   const updateConfig = useAppStore((s) => s.updateConfig);
   const showToast = useAppStore((s) => s.showToast);
+  const currentVersion = useUpdaterStore((s) => s.currentVersion);
+  const checkForUpdates = useUpdaterStore((s) => s.checkForUpdates);
 
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -190,6 +194,16 @@ export function CommandPalette() {
         },
       },
       {
+        id: 'act-check-update',
+        icon: <ArrowDownToLine size={15} strokeWidth={2} />,
+        iconColorVar: 'var(--color-accent)',
+        title: '检查应用更新',
+        subtitle: `当前版本 v${currentVersion}`,
+        group: '操作',
+        keywords: 'update upgrade version release 检查 更新 升级 版本',
+        run: () => void checkForUpdates(true, true),
+      },
+      {
         id: 'act-settings',
         icon: <Settings size={15} strokeWidth={2} />,
         iconColorVar: 'var(--text-secondary)',
@@ -240,6 +254,8 @@ export function CommandPalette() {
     startSpeedTest,
     updateConfig,
     showToast,
+    currentVersion,
+    checkForUpdates,
   ]);
 
   const results = useMemo(() => {

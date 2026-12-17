@@ -4,6 +4,7 @@ pub mod commands;
 pub mod events;
 pub mod state;
 pub mod tray;
+pub mod updater;
 
 use std::sync::Arc;
 
@@ -90,6 +91,8 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let resources_dir = app.path().resource_dir().ok();
@@ -235,6 +238,19 @@ pub fn run() {
             commands::integrations::list_instances,
             commands::integrations::list_wakeup_rules,
             commands::integrations::run_batch_verification,
+            // Auto Updater
+            commands::updater::updater_get_state,
+            commands::updater::updater_check,
+            commands::updater::updater_download,
+            commands::updater::updater_cancel_download,
+            commands::updater::updater_install_and_restart,
+            commands::updater::updater_skip_version,
+            commands::updater::updater_clear_skipped_version,
+            commands::updater::updater_remind_later,
+            commands::updater::updater_save_config,
+            commands::updater::updater_open_dialog_from_tray,
+            commands::updater::updater_open_installer_dir,
+            commands::updater::updater_restart_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Antigravity View");

@@ -13,11 +13,14 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_positioner::{Position, WindowExt};
 use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
+use crate::events::{emit_event, EVENT_UPDATER_OPEN_DIALOG};
 use crate::state::AppState;
+use crate::updater::UpdaterOpenDialogEvent;
 
 pub const TRAY_ID: &str = "main-tray";
 const MENU_ID_OPEN_MAIN: &str = "tray_open_main";
 const MENU_ID_REFRESH_ALL: &str = "tray_refresh_all";
+const MENU_ID_CHECK_UPDATE: &str = "tray_check_update";
 const MENU_ID_QUIT: &str = "tray_quit";
 
 // @2x Retina dimensions (logical height = 18pt -> 36px, exact 2:1 pixel match with tray-icon)
@@ -91,12 +94,15 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     let refresh_all =
         MenuItem::with_id(app, MENU_ID_REFRESH_ALL, "刷新全部配额", true, None::<&str>)
             .map_err(|e| format!("create tray menu item failed: {e}"))?;
+    let check_update =
+        MenuItem::with_id(app, MENU_ID_CHECK_UPDATE, "检查更新", true, None::<&str>)
+            .map_err(|e| format!("create tray menu item failed: {e}"))?;
     let sep = PredefinedMenuItem::separator(app)
         .map_err(|e| format!("create tray separator failed: {e}"))?;
     let quit = MenuItem::with_id(app, MENU_ID_QUIT, "退出 Antigravity View", true, None::<&str>)
         .map_err(|e| format!("create tray menu item failed: {e}"))?;
 
-    let menu = Menu::with_items(app, &[&open_main, &refresh_all, &sep, &quit])
+    let menu = Menu::with_items(app, &[&open_main, &refresh_all, &check_update, &sep, &quit])
         .map_err(|e| format!("build tray menu failed: {e}"))?;
 
     let initial_state = app.try_state::<Arc<AppState>>();
@@ -139,6 +145,24 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                     let handle = app.clone();
                     tauri::async_runtime::spawn(async move {
                         let _ = st.refresh_all_quotas_flow(&handle).await;
+                    });
+                }
+            }
+            MENU_ID_CHECK_UPDATE => {
+                hide_tray_popover(app);
+                show_main_window(app);
+                emit_event(
+                    app,
+                    EVENT_UPDATER_OPEN_DIALOG,
+                    &UpdaterOpenDialogEvent {
+                        source: "menu".to_string(),
+                    },
+                );
+                if let Some(state) = app.try_state::<Arc<AppState>>() {
+                    let st = Arc::clone(state.inner());
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = st.updater.check_for_updates(&handle, true).await;
                     });
                 }
             }

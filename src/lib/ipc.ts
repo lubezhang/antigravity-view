@@ -44,6 +44,11 @@ import type {
   TokenUsageFilterState,
   TokenUsageQuery,
   TokenUsageUpdatedEvent,
+  DownloadProgress,
+  UpdateState,
+  UpdaterConfig,
+  UpdaterOpenDialogEvent,
+  UpdaterSnapshotPayload,
   VerificationBatchRecord,
   VerificationProgressEvent,
   WakeupTaskRule,
@@ -71,6 +76,9 @@ export const IPC_EVENTS = {
   DEEP_LINK_RECEIVED: 'deep_link:received',
   TOAST: 'app:toast',
   VERIFICATION_PROGRESS: 'wakeup:verification_progress',
+  UPDATER_STATE_CHANGED: 'updater:state_changed',
+  UPDATER_DOWNLOAD_PROGRESS: 'updater:download_progress',
+  UPDATER_OPEN_DIALOG: 'updater:open_dialog',
 } as const;
 
 // ============================================================================
@@ -350,6 +358,40 @@ export const ipc = {
 
   runBatchVerification: (accountIds: string[]): Promise<VerificationBatchRecord> =>
     invoke('run_batch_verification', { accountIds }),
+
+  // Auto Updater
+  updaterGetState: (): Promise<UpdaterSnapshotPayload> =>
+    invoke('updater_get_state'),
+
+  updaterCheck: (manual = true): Promise<UpdateState> =>
+    invoke('updater_check', { manual }),
+
+  updaterDownload: (): Promise<void> => invoke('updater_download'),
+
+  updaterCancelDownload: (): Promise<void> => invoke('updater_cancel_download'),
+
+  updaterInstallAndRestart: (forceCloseSidecar = false): Promise<void> =>
+    invoke('updater_install_and_restart', { forceCloseSidecar }),
+
+  updaterSkipVersion: (version: string): Promise<UpdaterConfig> =>
+    invoke('updater_skip_version', { version }),
+
+  updaterClearSkippedVersion: (): Promise<UpdaterConfig> =>
+    invoke('updater_clear_skipped_version'),
+
+  updaterRemindLater: (hours = 24): Promise<UpdaterConfig> =>
+    invoke('updater_remind_later', { hours }),
+
+  updaterSaveConfig: (config: UpdaterConfig): Promise<UpdaterConfig> =>
+    invoke('updater_save_config', { config }),
+
+  updaterOpenDialogFromTray: (): Promise<void> =>
+    invoke('updater_open_dialog_from_tray'),
+
+  updaterOpenInstallerDir: (): Promise<void> =>
+    invoke('updater_open_installer_dir'),
+
+  updaterRestartApp: (): Promise<void> => invoke('updater_restart_app'),
 } as const;
 
 // ============================================================================
@@ -410,4 +452,19 @@ export const onEvent = {
     cb: (payload: VerificationProgressEvent) => void,
   ): Promise<UnlistenFn> =>
     listen<VerificationProgressEvent>(IPC_EVENTS.VERIFICATION_PROGRESS, (e) => cb(e.payload)),
+
+  updaterStateChanged: (
+    cb: (payload: UpdaterSnapshotPayload) => void,
+  ): Promise<UnlistenFn> =>
+    listen<UpdaterSnapshotPayload>(IPC_EVENTS.UPDATER_STATE_CHANGED, (e) => cb(e.payload)),
+
+  updaterDownloadProgress: (
+    cb: (payload: DownloadProgress) => void,
+  ): Promise<UnlistenFn> =>
+    listen<DownloadProgress>(IPC_EVENTS.UPDATER_DOWNLOAD_PROGRESS, (e) => cb(e.payload)),
+
+  updaterOpenDialog: (
+    cb: (payload: UpdaterOpenDialogEvent) => void,
+  ): Promise<UnlistenFn> =>
+    listen<UpdaterOpenDialogEvent>(IPC_EVENTS.UPDATER_OPEN_DIALOG, (e) => cb(e.payload)),
 } as const;

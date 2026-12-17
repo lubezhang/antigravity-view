@@ -1,10 +1,28 @@
 #!/usr/bin/env python3
-"""Synchronize semantic version across package.json, src-tauri/tauri.conf.json, and src-tauri/Cargo.toml."""
+"""Synchronize semantic version across package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml, and src-tauri/Cargo.lock."""
 
 import json
 import re
 import sys
 from pathlib import Path
+
+WORKSPACE_CRATES = (
+    "antigravity-cli",
+    "antigravity-core",
+    "antigravity-services",
+    "antigravity-view",
+)
+
+
+def sync_cargo_lock_text(lock_text: str, version: str) -> tuple[str, int]:
+    """Update version fields only for internal workspace crates in Cargo.lock."""
+    updated = lock_text
+    total_hits = 0
+    for crate_name in WORKSPACE_CRATES:
+        pattern = rf'(\[\[package\]\]\s*\nname\s*=\s*"{re.escape(crate_name)}"\s*\nversion\s*=\s*")[^"]+(")'
+        updated, count = re.subn(pattern, rf"\g<1>{version}\g<2>", updated, count=1)
+        total_hits += count
+    return updated, total_hits
 
 
 def main() -> int:
@@ -45,6 +63,18 @@ def main() -> int:
         print("Failed to locate [workspace.package] version in src-tauri/Cargo.toml", file=sys.stderr)
         return 1
     cargo_path.write_text(updated_cargo, encoding="utf-8")
+
+    # 4. src-tauri/Cargo.lock (internal workspace packages only)
+    lock_path = root / "src-tauri" / "Cargo.lock"
+    if lock_path.exists():
+        lock_text = lock_path.read_text(encoding="utf-8")
+        updated_lock, lock_hits = sync_cargo_lock_text(lock_text, version)
+        if lock_hits != len(WORKSPACE_CRATES):
+            print(
+                f"Warning: updated {lock_hits}/{len(WORKSPACE_CRATES)} workspace crates in src-tauri/Cargo.lock",
+                file=sys.stderr,
+            )
+        lock_path.write_text(updated_lock, encoding="utf-8")
 
     print(f"Synchronized version to {version}")
     return 0

@@ -13,6 +13,8 @@ import { TokenUsagePage } from '@/features/token-usage/TokenUsagePage';
 import { SpeedTestPage } from '@/features/speed-test/SpeedTestPage';
 import { MfaVaultPage } from '@/features/mfa-vault/MfaVaultPage';
 import { SettingsDialog } from '@/features/settings/SettingsDialog';
+import { UpdateDialog } from '@/features/updater/UpdateDialog';
+import { useUpdaterStore } from '@/stores/updaterStore';
 import { installPointerSpotlight, useWindowWidth } from '@/lib/hooks';
 import type { NavSection } from '@/stores/appStore';
 
@@ -21,6 +23,7 @@ const AUTO_COLLAPSE_WIDTH = 1120;
 
 export function App() {
   const init = useAppStore((s) => s.init);
+  const initUpdater = useUpdaterStore((s) => s.init);
   const bootstrapped = useAppStore((s) => s.bootstrapped);
   const bootstrapError = useAppStore((s) => s.bootstrapError);
   const selectedSection = useAppStore((s) => s.selectedSection);
@@ -44,6 +47,7 @@ export function App() {
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
+    let cleanupUpdater: (() => void) | undefined;
     let disposed = false;
     void init().then((fn) => {
       if (disposed) {
@@ -52,11 +56,19 @@ export function App() {
         cleanup = fn;
       }
     });
+    void initUpdater().then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        cleanupUpdater = fn;
+      }
+    });
     return () => {
       disposed = true;
       cleanup?.();
+      cleanupUpdater?.();
     };
-  }, [init]);
+  }, [init, initUpdater]);
 
   useEffect(() => installPointerSpotlight(), []);
 
@@ -196,6 +208,7 @@ export function App() {
       {/* Global Overlays */}
       <CommandPalette />
       <SettingsDialog />
+      <UpdateDialog />
       <SwitchConfirmDialog />
     </div>
   );

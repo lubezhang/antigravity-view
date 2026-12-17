@@ -81,11 +81,35 @@ $NsisSource = Get-ChildItem -LiteralPath $WinBuildDir -Filter "*.exe" |
     Where-Object { $_.Name -ne "antigravity-view-cli.exe" } |
     Select-Object -First 1
 if ($NsisSource) {
+    $TauriConf = Get-Content -LiteralPath (Join-Path $RootDir "src-tauri\tauri.conf.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([string]$TauriConf.version -ne $Version) {
+        throw "Bundled tauri.conf.json version ($($TauriConf.version)) != expected version ($Version)"
+    }
+
     $NsisName = "AntigravityView-v$Version-windows-$Arch-setup.exe"
     $NsisDest = Join-Path $OutDir $NsisName
     Write-Host "==> Staging NSIS installer: $NsisName"
     Copy-Item -LiteralPath $NsisSource.FullName -Destination $NsisDest -Force
+    $ExeVerInfo = (Get-Item -LiteralPath $NsisDest).VersionInfo
+    $ExeProdVer = [string]$ExeVerInfo.ProductVersion
+    if (-not [string]::IsNullOrWhiteSpace($ExeProdVer) -and -not $ExeProdVer.StartsWith($Version)) {
+        throw "NSIS installer ProductVersion ($ExeProdVer) does not match expected version ($Version)"
+    }
     $Artifacts += $NsisName
+
+    if (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+        Write-Host "==> Signing Windows NSIS updater artifact: $NsisName.sig"
+        & pnpm tauri signer sign $NsisDest
+        if ($LASTEXITCODE -ne 0) {
+            throw "pnpm tauri signer sign failed with exit code $LASTEXITCODE"
+        }
+        $SigPath = "$NsisDest.sig"
+        if (-not (Test-Path -LiteralPath $SigPath) -or (Get-Item -LiteralPath $SigPath).Length -eq 0) {
+            throw "Expected non-empty signature file at $SigPath"
+        }
+    } else {
+        Write-Host "==> Skipping Tauri updater signing (TAURI_SIGNING_PRIVATE_KEY not set)"
+    }
 }
 
 $MsiSource = Get-ChildItem -LiteralPath $WinBuildDir -Filter "*.msi" | Select-Object -First 1

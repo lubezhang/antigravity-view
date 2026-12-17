@@ -60,6 +60,7 @@ use crate::events::{
     EVENT_TOKEN_USAGE_UPDATED,
 };
 use crate::tray;
+use crate::updater::UpdaterManager;
 
 /// Mutable reactive UI state mirrored to React via Tauri events & `bootstrap_state`.
 pub struct RuntimeUiState {
@@ -189,6 +190,7 @@ pub struct AppState {
     pub web_report_server: WebReportHttpServer,
     pub speed_test_service: Arc<GeminiSpeedTestService>,
     pub wakeup_service: WakeupSchedulerAndVerificationService,
+    pub updater: Arc<UpdaterManager>,
 
     // Reactive UI state & host lifecycle
     pub ui: RwLock<RuntimeUiState>,
@@ -416,6 +418,11 @@ impl AppState {
             rehydrate_status,
         ));
 
+        let updater = Arc::new(UpdaterManager::new(
+            paths.clone(),
+            Arc::clone(&config_store),
+        ));
+
         Ok(Self {
             paths,
             resources_dir,
@@ -452,6 +459,7 @@ impl AppState {
             web_report_server,
             speed_test_service,
             wakeup_service,
+            updater,
             ui,
             app_handle_slot,
             is_quitting: AtomicBool::new(false),
@@ -658,6 +666,10 @@ impl AppState {
         self.refresh_token_usage_and_forecast(&app_handle, false)
             .await;
         self.start_live_token_loop(&app_handle);
+
+        // 7. Post-update boot verification hook & delayed/periodic auto-updater scheduler
+        self.updater
+            .start_background_scheduler(app_handle, self.bundled_rehydrate_script_path());
     }
 
     fn start_live_token_loop(self: &Arc<Self>, app_handle: &AppHandle) {
@@ -694,6 +706,7 @@ impl AppState {
 
         let _ = tokio::time::timeout(Duration::from_millis(900), async {
             // Step 1: cancel foreground loops & active probes
+            self.updater.shutdown();
             if let Ok(mut ui) = self.ui.write() {
                 if let Some(c) = ui.live_token_cancel.take() {
                     c.cancel();
@@ -916,6 +929,7 @@ impl AppState {
             cockpit_tools_detected,
             installed_browsers,
             data_dir: self.paths.root_dir.to_string_lossy().into_owned(),
+            updater_snapshot: self.updater.snapshot(),
         }
     }
 
