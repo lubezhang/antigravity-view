@@ -1,0 +1,6 @@
+# Prevent Tauri dev watcher from triggering unnecessary Rust rebuilds
+target/
+binaries/
+gen/
+icons/
+*.log

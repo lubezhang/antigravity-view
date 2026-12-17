@@ -6,7 +6,6 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
-  Star,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { AccountAvatar } from '@/components/icons/AccountAvatar';
@@ -572,14 +571,6 @@ export function DashboardPage() {
                             >
                               {formatDisplayEmail(acc.email, privacyMode)}
                             </span>
-                            {isRec && (
-                              <Star
-                                size={11}
-                                fill="var(--color-green)"
-                                style={{ color: 'var(--color-green)' }}
-                                className="shrink-0"
-                              />
-                            )}
                           </div>
 
                           {/* Dual mini quota bars */}

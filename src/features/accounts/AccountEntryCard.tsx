@@ -1237,32 +1237,6 @@ export function AccountEntryCard({
             {tier.label}
           </span>
 
-          <button
-            type="button"
-            disabled={!hasRefreshToken}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (hasRefreshToken) onCopyRefreshToken();
-            }}
-            title={
-              hasRefreshToken
-                ? `点击复制 RT：${maskRefreshToken(account.token.refresh_token)}`
-                : '该账号暂无 RT'
-            }
-            className="inline-flex max-w-[152px] shrink-0 items-center gap-1 rounded-[5px] px-1.5 py-[2.5px] text-[10px] transition-opacity hover:opacity-85 disabled:cursor-default"
-            style={{
-              color: hasRefreshToken ? 'var(--color-purple)' : 'var(--text-secondary)',
-              backgroundColor: hasRefreshToken
-                ? 'color-mix(in srgb, var(--color-purple) 10%, transparent)'
-                : 'var(--bg-pill)',
-            }}
-          >
-            <KeyRound size={9} strokeWidth={2.2} />
-            <span className="font-mono-code truncate">
-              {hasRefreshToken ? maskRefreshToken(account.token.refresh_token) : '无 RT'}
-            </span>
-          </button>
-
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             {families.map((family) => (
               <ShimmerOverlay
@@ -1474,12 +1448,6 @@ export function AccountEntryCard({
               disabledReason={account.disabled_reason}
               availableCredits={credits}
               size="xs"
-            />
-            <AccountRefreshTokenStrip
-              refreshToken={account.token.refresh_token}
-              pendingOAuth={account.pending_oauth}
-              compact
-              onCopy={onCopyRefreshToken}
             />
           </div>
 
@@ -1771,14 +1739,6 @@ export function AccountEntryCard({
             </ShimmerOverlay>
           )}
         </div>
-
-        {/* Section 2.5: Refresh Token (RT) Strip */}
-        <AccountRefreshTokenStrip
-          refreshToken={account.token.refresh_token}
-          pendingOAuth={account.pending_oauth}
-          compact={false}
-          onCopy={onCopyRefreshToken}
-        />
 
         {/* Notes Preview */}
         {account.notes?.trim() && (

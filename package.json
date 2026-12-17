@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:app": "bash scripts/dev.sh",
+    "dev:macos": "bash scripts/dev.sh",
+    "dev:windows": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",

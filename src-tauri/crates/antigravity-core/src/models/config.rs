@@ -308,7 +308,7 @@ impl Default for AppConfig {
 
             menu_bar_quota_enabled: true,
             menu_bar_quota_layout: MenuBarQuotaLayout::Horizontal,
-            menu_bar_show_account_prefix: true,
+            menu_bar_show_account_prefix: false,
             menu_bar_antigravity_metric: String::new(),
             floating_card_show_on_startup: false,
             floating_card_always_on_top: true,

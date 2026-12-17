@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { QrCode } from 'lucide-react';
 import type { MfaVaultEntry } from '@/types/ipc';
@@ -13,7 +13,7 @@ export interface QrExportModalProps {
 }
 
 export function QrExportModal({ entry, onClose, onCopied }: QrExportModalProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const uri = useMemo(() => {
@@ -28,26 +28,40 @@ export function QrExportModal({ entry, onClose, onCopied }: QrExportModalProps) 
   }, [entry]);
 
   useEffect(() => {
-    if (!entry || !uri || !canvasRef.current) return;
+    if (!entry || !uri) {
+      setQrDataUrl(null);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
     setError(null);
-    QRCode.toCanvas(
-      canvasRef.current,
-      uri,
-      {
-        width: 220,
-        margin: 2,
-        errorCorrectionLevel: 'M',
-        color: {
-          dark: '#000000',
-          light: '#FFFFFF',
-        },
+
+    QRCode.toDataURL(uri, {
+      width: 440,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#000000',
+        light: '#FFFFFF',
       },
-      (err) => {
-        if (err) {
-          setError(err.message || '生成二维码失败');
+    })
+      .then((url) => {
+        if (!cancelled) {
+          setQrDataUrl(url);
         }
-      },
-    );
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          const message = err instanceof Error ? err.message : String(err);
+          setError(message || '生成二维码失败');
+          setQrDataUrl(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [entry, uri]);
 
   return (
@@ -101,13 +115,22 @@ export function QrExportModal({ entry, onClose, onCopied }: QrExportModalProps) 
             <div className="flex h-[220px] w-[220px] items-center justify-center text-center text-[12px] text-[var(--color-red)]">
               {error}
             </div>
-          ) : (
-            <canvas
-              ref={canvasRef}
+          ) : qrDataUrl ? (
+            <img
+              src={qrDataUrl}
+              alt="2FA 二维码"
               width={220}
               height={220}
-              style={{ imageRendering: 'pixelated', width: 220, height: 220 }}
+              className="block h-[220px] w-[220px]"
+              style={{ imageRendering: 'pixelated' }}
             />
+          ) : (
+            <div
+              className="flex h-[220px] w-[220px] items-center justify-center text-[12px]"
+              style={{ color: 'var(--text-tertiary)' }}
+            >
+              正在生成二维码…
+            </div>
           )}
         </div>
         <p className="text-center text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>

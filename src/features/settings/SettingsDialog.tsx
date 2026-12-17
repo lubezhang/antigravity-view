@@ -254,17 +254,12 @@ export function SettingsDialog() {
                   { value: 'stacked', label: '紧凑双行' },
                 ]}
               />
-              <ToggleRow
-                label="显示邮箱前 4 位前缀"
-                checked={config.menuBarShowAccountPrefix}
-                onChange={(v) => patch({ menuBarShowAccountPrefix: v })}
-              />
               <SelectRow
                 label="监控指标"
                 value={config.menuBarAntigravityMetric}
                 onChange={(v) => patch({ menuBarAntigravityMetric: v })}
                 options={[
-                  { value: '', label: '自动（最低剩余%）' },
+                  { value: '', label: '自动（5h + 周配额）' },
                   { value: 'claude:5h', label: 'Claude 5h' },
                   { value: 'claude:weekly', label: 'Claude Weekly' },
                   { value: 'gemini:5h', label: 'Gemini 5h' },

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
+  AlertTriangle,
   Check,
+  Copy,
   KeyRound,
   Plus,
   QrCode,
@@ -14,7 +16,7 @@ import { ipc } from '@/lib/ipc';
 import { generateTotp, parseOtpAuthUri } from '@/lib/totp';
 import { useAppStore } from '@/stores/appStore';
 import { AccountAvatar } from '@/components/icons/AccountAvatar';
-import { StatusDot } from '@/components/ui/Primitives';
+import { Modal, SpinnerIcon, StatusDot } from '@/components/ui/Primitives';
 import { copyToClipboard } from '@/features/accounts/AccountEntryCard';
 import { QrExportModal } from './QrExportModal';
 
@@ -28,11 +30,13 @@ export function MfaVaultPage() {
   const [search, setSearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newLabel, setNewLabel] = useState('');
-  const [newIssuer, setNewIssuer] = useState('Antigravity');
   const [newSecret, setNewSecret] = useState('');
   const [saving, setSaving] = useState(false);
   const [qrExportEntry, setQrExportEntry] = useState<MfaVaultEntry | null>(null);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<MfaVaultEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedSecretId, setCopiedSecretId] = useState<string | null>(null);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   useEffect(() => {
@@ -86,6 +90,20 @@ export function MfaVaultPage() {
     [showToast],
   );
 
+  const handleCopySecret = useCallback(
+    async (entry: MfaVaultEntry) => {
+      const ok = await copyToClipboard(entry.secret);
+      if (ok) {
+        setCopiedSecretId(entry.id);
+        showToast(`已复制 ${entry.label} 原始 2FA 密钥`, 'success');
+        window.setTimeout(() => {
+          setCopiedSecretId((cur) => (cur === entry.id ? null : cur));
+        }, 1600);
+      }
+    },
+    [showToast],
+  );
+
   // ⌘C copies the primary/active entry's live TOTP when no text is selected
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -111,7 +129,6 @@ export function MfaVaultPage() {
       const parsed = parseOtpAuthUri(trimmed);
       if (parsed) {
         if (!newLabel.trim() && parsed.label) setNewLabel(parsed.label);
-        if (parsed.issuer) setNewIssuer(parsed.issuer);
       }
     }
   };
@@ -126,7 +143,7 @@ export function MfaVaultPage() {
         : null;
       await ipc.saveMfaEntry({
         label: newLabel.trim() || parsed?.label || 'TOTP',
-        issuer: newIssuer.trim() || parsed?.issuer || 'Antigravity',
+        issuer: parsed?.issuer || undefined,
         secretOrUri: trimmed,
         digits: parsed?.digits ?? 6,
         period: parsed?.period ?? 30,
@@ -143,13 +160,19 @@ export function MfaVaultPage() {
     }
   };
 
-  const handleDelete = async (entry: MfaVaultEntry) => {
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteEntry || deleting) return;
+    const target = pendingDeleteEntry;
+    setDeleting(true);
     try {
-      await ipc.deleteMfaEntry(entry.id);
+      await ipc.deleteMfaEntry(target.id);
+      setPendingDeleteEntry(null);
       await reloadMfaEntries();
-      showToast(`已删除 2FA 条目：${entry.label}`, 'info');
+      showToast(`已删除 2FA 条目：${target.label}`, 'info');
     } catch (err) {
       showToast(`删除失败：${String(err)}`, 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -282,7 +305,7 @@ export function MfaVaultPage() {
                 <span>添加或导入 TOTP 令牌</span>
               </div>
               <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                粘贴 otpauth:// 链接可自动解析账号与签发方
+                粘贴 otpauth:// 链接可自动解析标题与密钥
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -290,20 +313,8 @@ export function MfaVaultPage() {
                 type="text"
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
-                placeholder="账号邮箱 / 标签"
-                className="h-[34px] w-[190px] rounded-[9px] border px-3 text-[12.5px] outline-none transition-colors focus:border-[var(--color-accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-well)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <input
-                type="text"
-                value={newIssuer}
-                onChange={(e) => setNewIssuer(e.target.value)}
-                placeholder="签发方"
-                className="h-[34px] w-[130px] rounded-[9px] border px-3 text-[12.5px] outline-none transition-colors focus:border-[var(--color-accent)]"
+                placeholder="标题"
+                className="h-[34px] w-[220px] rounded-[9px] border px-3 text-[12.5px] outline-none transition-colors focus:border-[var(--color-accent)]"
                 style={{
                   backgroundColor: 'var(--bg-well)',
                   borderColor: 'var(--border-hairline)',
@@ -409,14 +420,11 @@ export function MfaVaultPage() {
                     <AccountAvatar email={entry.accountEmail || entry.label} size={32} />
                     <div className="min-w-0 flex-1">
                       <div
-                        className="truncate text-[13px] font-semibold"
+                        className="truncate text-[13.5px] font-semibold"
                         style={{ color: 'var(--text-primary)' }}
                         title={entry.label}
                       >
                         {entry.label}
-                      </div>
-                      <div className="truncate text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                        {entry.issuer || 'Antigravity TOTP'}
                       </div>
                     </div>
                     {isCurrentAcc && (
@@ -492,6 +500,33 @@ export function MfaVaultPage() {
                     </div>
                   </div>
 
+                  {/* Raw 2FA Secret */}
+                  <div
+                    className="liquid-well relative z-10 flex items-center gap-2 px-2.5 py-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <KeyRound size={12} className="shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+                    <span
+                      className="font-mono-code min-w-0 flex-1 break-all text-[11px] select-all"
+                      style={{ color: 'var(--text-secondary)' }}
+                      title={entry.secret}
+                    >
+                      {entry.secret}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySecret(entry)}
+                      title="复制原始 2FA 密钥"
+                      aria-label="复制原始 2FA 密钥"
+                      className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] transition-colors hover:bg-[var(--bg-hover)]"
+                      style={{
+                        color: copiedSecretId === entry.id ? 'var(--color-green)' : 'var(--text-tertiary)',
+                      }}
+                    >
+                      {copiedSecretId === entry.id ? <Check size={12} strokeWidth={2.5} /> : <Copy size={12} />}
+                    </button>
+                  </div>
+
                   {/* Card Footer: Copy Feedback Pill + Secondary Icon Actions */}
                   <div
                     className="relative z-10 flex items-center justify-between gap-2 border-t pt-2.5"
@@ -533,7 +568,7 @@ export function MfaVaultPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDelete(entry)}
+                        onClick={() => setPendingDeleteEntry(entry)}
                         title="删除令牌"
                         aria-label="删除令牌"
                         className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-[7px] transition-colors hover:bg-[rgba(255,85,74,0.14)]"
@@ -555,6 +590,76 @@ export function MfaVaultPage() {
         onClose={() => setQrExportEntry(null)}
         onCopied={(msg) => showToast(msg, 'success')}
       />
+
+      <Modal
+        open={Boolean(pendingDeleteEntry)}
+        onClose={() => {
+          if (!deleting) setPendingDeleteEntry(null);
+        }}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle size={16} style={{ color: 'var(--color-red)' }} />
+            <span>确认删除 2FA 令牌？</span>
+          </span>
+        }
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setPendingDeleteEntry(null)}
+              className="rounded-[8px] border px-3.5 py-1.5 text-[12.5px] font-medium transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold text-white transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
+              style={{ backgroundColor: 'var(--color-red)' }}
+            >
+              {deleting ? (
+                <SpinnerIcon size={13} color="#ffffff" />
+              ) : (
+                <Trash2 size={13} strokeWidth={2.2} />
+              )}
+              <span>{deleting ? '删除中…' : '确认删除'}</span>
+            </button>
+          </>
+        }
+      >
+        {pendingDeleteEntry && (
+          <div className="flex flex-col gap-3 text-[13px]">
+            <div
+              className="flex flex-col gap-1 rounded-[10px] border px-3 py-2.5"
+              style={{
+                backgroundColor: 'var(--bg-well)',
+                borderColor: 'var(--border-hairline)',
+              }}
+            >
+              <span className="truncate text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {pendingDeleteEntry.label}
+              </span>
+              <span
+                className="font-mono-code break-all text-[11px] select-all"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                {pendingDeleteEntry.secret}
+              </span>
+            </div>
+            <p className="leading-relaxed text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+              删除后该 2FA 密钥将从本地保险库中永久移除且无法恢复，请确认已做好备份。
+            </p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

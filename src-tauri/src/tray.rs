@@ -1,15 +1,11 @@
-//! Native macOS Menu Bar / Tray Icon with native AppKit `NSAttributedString` quota rendering
-//! (SF Pro monospaced digits, dynamic dark/light contrast colors, @2x pixel-aligned template icon),
-//! plus cross-platform `tiny-skia` + `ab_glyph` fallback, popover positioning, macOS Vibrancy, and context menu.
+//! Native macOS Menu Bar / Tray Icon with crisp @2x `tiny-skia` rendering:
+//! Antigravity brand logo + concentric dual quota rings (inner = 5h window, outer = weekly window),
+//! dynamic dark/light menu bar adaptation, popover positioning, macOS Vibrancy, and context menu.
 
 use std::sync::Arc;
-#[cfg(not(target_os = "macos"))]
-use std::sync::OnceLock;
 
-#[cfg(not(target_os = "macos"))]
-use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use antigravity_core::domain::QuotaProjection;
-use antigravity_core::models::{Account, AppConfig, MenuBarQuotaLayout};
+use antigravity_core::models::{Account, AppConfig};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -24,40 +20,9 @@ const MENU_ID_OPEN_MAIN: &str = "tray_open_main";
 const MENU_ID_REFRESH_ALL: &str = "tray_refresh_all";
 const MENU_ID_QUIT: &str = "tray_quit";
 
-// @2x Retina dimensions (brand icon = 18pt -> 36px, exact 2:1 pixel match with tray-icon's 18pt height)
-#[cfg(not(target_os = "macos"))]
-const CANVAS_H: u32 = 44;
+// @2x Retina dimensions (logical height = 18pt -> 36px, exact 2:1 pixel match with tray-icon)
 const ICON_SIZE: u32 = 36;
-
-#[cfg(not(target_os = "macos"))]
-static LOADED_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
-
-#[cfg(not(target_os = "macos"))]
-fn load_system_font() -> Option<&'static FontArc> {
-    LOADED_FONT
-        .get_or_init(|| {
-            let candidates = [
-                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                "C:\\Windows\\Fonts\\consolab.ttf",
-                "C:\\Windows\\Fonts\\consola.ttf",
-            ];
-            for path in candidates {
-                if let Ok(bytes) = std::fs::read(path) {
-                    if let Ok(font) = FontArc::try_from_vec(bytes) {
-                        return Some(font);
-                    }
-                }
-            }
-            None
-        })
-        .as_ref()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn is_dark_appearance() -> bool {
-    true
-}
+const DUAL_RING_ICON_W: u32 = 64; // 32pt @2x (left logo + right concentric dual rings)
 
 /// Apply native macOS popover vibrancy to the `tray-popover` window if present.
 pub fn apply_popover_vibrancy(app: &AppHandle) {
@@ -214,7 +179,7 @@ pub fn refresh_tray_icon(app: &AppHandle, config: &AppConfig, current_account: O
 
     #[cfg(target_os = "macos")]
     {
-        macos_tray::apply_native_title(&tray, config, current_account);
+        macos_tray::apply_native_presentation(&tray, config, current_account);
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -235,35 +200,76 @@ fn format_tray_tooltip(config: &AppConfig, current_account: Option<&Account>) ->
     if !config.menu_bar_quota_enabled {
         return base;
     }
-    let metrics = compute_status_bar_metrics(
-        current_account,
-        config.menu_bar_quota_layout,
-        &config.menu_bar_antigravity_metric,
-    );
-    let summary: Vec<String> = metrics
-        .into_iter()
-        .map(|(label, pct)| format!("{label} {}", pct_text(pct)))
-        .collect();
-    if summary.is_empty() {
+    let quotas = extract_dual_ring_quotas(current_account);
+    let mut parts = Vec::new();
+    if let Some(p5) = quotas.five_hour {
+        parts.push(format!("5h {p5}%"));
+    }
+    if let Some(pw) = quotas.weekly {
+        parts.push(format!("周 {pw}%"));
+    }
+    if parts.is_empty() {
         base
     } else {
-        format!("{base} ({})", summary.join(" · "))
+        format!("{base} ({})", parts.join(" · "))
     }
 }
 
-// MARK: - Metric Computation (mirrors MenuBarController.swift)
+// MARK: - Dual-Ring Quota Extraction (Inner = 5h, Outer = Weekly)
 
-fn compute_status_bar_metrics(
-    account: Option<&Account>,
-    layout: MenuBarQuotaLayout,
-    metric_filter: &str,
-) -> Vec<(String, i32)> {
+struct DualRingQuotas {
+    /// Inner ring: 5-hour quota window (0..=100).
+    five_hour: Option<i32>,
+    /// Outer ring: Weekly quota window (0..=100).
+    weekly: Option<i32>,
+}
+
+impl DualRingQuotas {
+    fn has_any(&self) -> bool {
+        self.five_hour.is_some() || self.weekly.is_some()
+    }
+}
+
+fn is_weekly_period(period: &str) -> bool {
+    let p = period.to_ascii_lowercase();
+    p.contains("week") || p == "7d"
+}
+
+fn compute_overall_quota_percent(account: Option<&Account>) -> Option<i32> {
+    let raw_q = account?.quota.as_ref()?;
+    let q = QuotaProjection::effective_now(raw_q);
+    let windows: Vec<_> = q
+        .quota_summary_groups
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .flat_map(|g| g.windows.iter())
+        .collect();
+    if !windows.is_empty() {
+        let sum: i32 = windows.iter().map(|w| w.percentage).sum();
+        return Some(sum / windows.len() as i32);
+    }
+    if !q.models.is_empty() {
+        let sum: i32 = q.models.iter().map(|m| m.percentage).sum();
+        return Some(sum / q.models.len() as i32);
+    }
+    None
+}
+
+fn extract_dual_ring_quotas(account: Option<&Account>) -> DualRingQuotas {
     let Some(acc) = account else {
-        return vec![("AG".to_string(), -1)];
+        return DualRingQuotas {
+            five_hour: None,
+            weekly: None,
+        };
     };
     let Some(raw_q) = acc.quota.as_ref() else {
-        return vec![("AG".to_string(), -1)];
+        return DualRingQuotas {
+            five_hour: None,
+            weekly: None,
+        };
     };
+
     let q = QuotaProjection::effective_now(raw_q);
     let windows: Vec<_> = q
         .quota_summary_groups
@@ -273,91 +279,57 @@ fn compute_status_bar_metrics(
         .flat_map(|g| g.windows.iter())
         .collect();
 
-    let filter = metric_filter.trim();
-    if !filter.is_empty() {
-        if let Some(hit) = windows.iter().find(|w| w.id.eq_ignore_ascii_case(filter)) {
-            return vec![(short_label(&hit.id), hit.percentage)];
-        }
-        if let Some(hit) = q.models.iter().find(|m| m.name.eq_ignore_ascii_case(filter)) {
-            return vec![(short_label(&hit.name), hit.percentage)];
-        }
-    }
+    let find_win = |pred: &dyn Fn(&str, &str) -> bool| {
+        windows
+            .iter()
+            .copied()
+            .find(|w| pred(&w.id.to_ascii_lowercase(), &w.period.to_ascii_lowercase()))
+    };
 
-    let gem5 = windows.iter().find(|w| w.id.eq_ignore_ascii_case("gemini:5h"));
-    let claude5 = windows.iter().find(|w| w.id.eq_ignore_ascii_case("claude:5h"));
-    if layout == MenuBarQuotaLayout::Stacked {
-        if let (Some(g), Some(c)) = (gem5, claude5) {
-            return vec![
-                ("G5".to_string(), g.percentage),
-                ("C5".to_string(), c.percentage),
-            ];
+    let short_5h = find_win(&|id, p| id.contains("gemini") && p == "5h")
+        .or_else(|| find_win(&|id, p| id.contains("claude") && p == "5h"))
+        .or_else(|| find_win(&|_id, p| p == "5h"))
+        .map(|w| w.percentage);
+
+    let weekly = find_win(&|id, p| id.contains("gemini") && is_weekly_period(p))
+        .or_else(|| find_win(&|id, p| id.contains("claude") && is_weekly_period(p)))
+        .or_else(|| find_win(&|_id, p| is_weekly_period(p)))
+        .map(|w| w.percentage);
+
+    if short_5h.is_some() || weekly.is_some() {
+        DualRingQuotas {
+            five_hour: short_5h,
+            weekly,
         }
-    }
-
-    if let Some(min_win) = windows.iter().min_by_key(|w| w.percentage) {
-        return vec![(short_label(&min_win.id), min_win.percentage)];
-    }
-    if let Some(min_mod) = q.models.iter().min_by_key(|m| m.percentage) {
-        return vec![(short_label(&min_mod.name), min_mod.percentage)];
-    }
-    vec![("AG".to_string(), -1)]
-}
-
-fn short_label(id: &str) -> String {
-    match id.to_ascii_lowercase().as_str() {
-        "gemini:5h" => "G5".to_string(),
-        "gemini:weekly" => "GW".to_string(),
-        "claude:5h" => "C5".to_string(),
-        "claude:weekly" => "CW".to_string(),
-        "carbon:weekly" => "CB".to_string(),
-        other => other.chars().take(3).collect::<String>().to_ascii_uppercase(),
+    } else {
+        // Fallback when only model percentages exist
+        let overall = compute_overall_quota_percent(account);
+        DualRingQuotas {
+            five_hour: overall,
+            weekly: None,
+        }
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn status_rgba(pct: i32) -> [u8; 4] {
-    if pct < 0 {
-        [168, 168, 174, 255]
+fn status_rgba_for_theme(pct: i32, dark: bool) -> [u8; 4] {
+    if dark {
+        if pct <= 30 {
+            [255, 94, 87, 255] // Bright Coral Red #FF5E57
+        } else if pct <= 60 {
+            [255, 179, 64, 255] // Bright Amber #FFB340
+        } else {
+            [62, 224, 116, 255] // Bright Emerald #3EE074
+        }
     } else if pct <= 30 {
-        [255, 110, 102, 255] // Bright Coral Red #FF6E66
+        [220, 20, 34, 255] // Deep Crimson #DC1422
     } else if pct <= 60 {
-        [255, 184, 71, 255] // Bright Amber #FFB847
+        [199, 93, 0, 255] // Deep Amber #C75D00
     } else {
-        [71, 224, 122, 255] // Bright Emerald #47E07A
+        [22, 150, 68, 255] // Deep Emerald #169644
     }
 }
 
-fn pct_text(pct: i32) -> String {
-    if pct < 0 {
-        "--".to_string()
-    } else {
-        format!("{pct}%")
-    }
-}
-
-fn extract_account_prefix(config: &AppConfig, current_account: Option<&Account>) -> String {
-    if !config.menu_bar_show_account_prefix {
-        return String::new();
-    }
-    current_account
-        .map(|acc| {
-            let local = acc.email.split('@').next().unwrap_or(&acc.email);
-            let p: String = local
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '.')
-                .take(4)
-                .collect();
-            if p.is_empty() {
-                String::new()
-            } else {
-                format!("{p} ")
-            }
-        })
-        .unwrap_or_default()
-}
-
-/// Pure 36x36 (@2x for 18pt) brand template icon for macOS menu bar.
-#[cfg(target_os = "macos")]
+/// Pure 36x36 (@2x for 18pt) monochrome brand template icon (used when quota display is off or no data).
 fn render_brand_template_icon() -> Image<'static> {
     let mut pixmap = Pixmap::new(ICON_SIZE, ICON_SIZE).expect("36x36 pixmap");
     draw_brand_icon(&mut pixmap, 0.0, 0.0, ICON_SIZE as f32, [0, 0, 0, 255]);
@@ -365,35 +337,163 @@ fn render_brand_template_icon() -> Image<'static> {
     Image::new_owned(rgba, ICON_SIZE, ICON_SIZE)
 }
 
-// MARK: - Native macOS AppKit `NSAttributedString` Menu Bar Renderer
+/// Draw a single circular progress ring (background track + clockwise arc from 12 o'clock).
+fn draw_quota_ring(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    track_width: f32,
+    arc_width: f32,
+    percent: Option<i32>,
+    dark: bool,
+) {
+    // 1. Subtle 360-degree reference track so remaining fraction is immediately legible
+    let track_rgba: [u8; 4] = if dark {
+        [255, 255, 255, 52]
+    } else {
+        [0, 0, 0, 38]
+    };
+    if let Some(circle) = PathBuilder::from_circle(cx, cy, radius) {
+        let mut paint = Paint::default();
+        paint.set_color(Color::from_rgba8(
+            track_rgba[0],
+            track_rgba[1],
+            track_rgba[2],
+            track_rgba[3],
+        ));
+        paint.anti_alias = true;
+        let stroke = Stroke {
+            width: track_width,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&circle, &paint, &stroke, Transform::identity(), None);
+    }
+
+    let Some(raw_pct) = percent else {
+        return;
+    };
+    let clamped = raw_pct.clamp(0, 100);
+    let arc_rgba = status_rgba_for_theme(clamped, dark);
+    let mut arc_paint = Paint::default();
+    arc_paint.set_color(Color::from_rgba8(
+        arc_rgba[0],
+        arc_rgba[1],
+        arc_rgba[2],
+        arc_rgba[3],
+    ));
+    arc_paint.anti_alias = true;
+
+    if clamped == 0 {
+        // Crisp red alert dot at 12 o'clock so 0% is clearly depleted (distinct from no-data)
+        if let Some(dot) = PathBuilder::from_circle(cx, cy - radius, arc_width * 0.56) {
+            pixmap.fill_path(&dot, &arc_paint, FillRule::Winding, Transform::identity(), None);
+        }
+    } else if clamped >= 100 {
+        if let Some(full) = PathBuilder::from_circle(cx, cy, radius) {
+            let stroke = Stroke {
+                width: arc_width,
+                ..Stroke::default()
+            };
+            pixmap.stroke_path(&full, &arc_paint, &stroke, Transform::identity(), None);
+        }
+    } else {
+        let start_angle = -std::f32::consts::FRAC_PI_2;
+        let sweep = (clamped as f32 / 100.0) * std::f32::consts::TAU;
+        let steps = ((sweep.to_degrees() / 4.0).ceil() as usize).clamp(4, 90);
+        let mut pb = PathBuilder::new();
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let angle = start_angle + sweep * t;
+            let x = cx + radius * angle.cos();
+            let y = cy + radius * angle.sin();
+            if i == 0 {
+                pb.move_to(x, y);
+            } else {
+                pb.line_to(x, y);
+            }
+        }
+        if let Some(path) = pb.finish() {
+            let stroke = Stroke {
+                width: arc_width,
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
+                ..Stroke::default()
+            };
+            pixmap.stroke_path(&path, &arc_paint, &stroke, Transform::identity(), None);
+        }
+    }
+}
+
+/// 64x36 (@2x for 32x18pt) status bar icon:
+/// Left = crisp Antigravity brand 'A' logo; Right = concentric dual rings (inner = 5h, outer = weekly).
+fn render_logo_and_dual_rings_icon(quotas: &DualRingQuotas, dark: bool) -> Image<'static> {
+    let mut pixmap = Pixmap::new(DUAL_RING_ICON_W, ICON_SIZE).expect("64x36 pixmap");
+
+    // 1. Left: crisp Antigravity brand logo (centered around x=13, y=18)
+    let logo_rgba: [u8; 4] = if dark {
+        [245, 245, 248, 250]
+    } else {
+        [26, 26, 28, 242]
+    };
+    draw_brand_icon(&mut pixmap, -4.0, 0.5, 35.0, logo_rgba);
+
+    // 2. Right: concentric dual rings (center x=46, y=18)
+    //    Outer ring (Weekly): r=14.4, stroke=3.8 -> outer edge 16.3, inner edge 12.5
+    //    Air gap: 2.8px (1.4pt)
+    //    Inner ring (5h):     r=7.8,  stroke=3.8 -> outer edge 9.7,  inner hole diam 11.8
+    let ring_cx = 46.0f32;
+    let ring_cy = 18.0f32;
+
+    // Outer ring: Weekly quota
+    draw_quota_ring(
+        &mut pixmap,
+        ring_cx,
+        ring_cy,
+        14.4,
+        3.3,
+        3.8,
+        quotas.weekly,
+        dark,
+    );
+
+    // Inner ring: 5-hour quota
+    draw_quota_ring(
+        &mut pixmap,
+        ring_cx,
+        ring_cy,
+        7.8,
+        3.3,
+        3.8,
+        quotas.five_hour,
+        dark,
+    );
+
+    let rgba = unpremultiply_rgba(pixmap.data());
+    Image::new_owned(rgba, DUAL_RING_ICON_W, ICON_SIZE)
+}
+
+// MARK: - Native macOS Menu Bar Presenter
 
 #[cfg(target_os = "macos")]
 mod macos_tray {
-    use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
-    use objc2::AnyThread;
     use objc2_app_kit::{
         NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-        NSCellImagePosition, NSColor, NSFont, NSFontAttributeName, NSFontWeightMedium,
-        NSFontWeightSemibold, NSForegroundColorAttributeName, NSMutableParagraphStyle,
-        NSParagraphStyleAttributeName, NSStatusBarButton, NSStringDrawing, NSTextAlignment,
-        NSTextTab,
+        NSCellImagePosition, NSStatusBarButton,
     };
-    use objc2_core_foundation::CGFloat;
-    use objc2_foundation::{
-        MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSDictionary,
-        NSMutableAttributedString, NSString,
+    use objc2_foundation::{MainThreadMarker, NSArray, NSAttributedString};
+
+    use super::{
+        extract_dual_ring_quotas, render_brand_template_icon, render_logo_and_dual_rings_icon,
     };
+    use antigravity_core::models::{Account, AppConfig};
 
-    use super::{compute_status_bar_metrics, extract_account_prefix, pct_text};
-    use antigravity_core::models::{Account, AppConfig, MenuBarQuotaLayout};
-
-    pub(super) fn apply_native_title<R: tauri::Runtime>(
+    pub(super) fn apply_native_presentation<R: tauri::Runtime>(
         tray: &tauri::tray::TrayIcon<R>,
         config: &AppConfig,
         current_account: Option<&Account>,
     ) {
-        if !config.menu_bar_quota_enabled {
+        let clear_title = || {
             let _ = tray.set_title(Some(""));
             let _ = tray.with_inner_tray_icon(|inner| {
                 let Some(mtm) = MainThreadMarker::new() else {
@@ -403,44 +503,43 @@ mod macos_tray {
                     if let Some(button) = status_item.button(mtm) {
                         let empty = NSAttributedString::new();
                         button.setAttributedTitle(&empty);
+                        button.setImagePosition(NSCellImagePosition::ImageOnly);
                         sync_button_hit_target(&button);
                     }
                 }
             });
+        };
+
+        if !config.menu_bar_quota_enabled {
+            let _ = tray.set_icon_with_as_template(Some(render_brand_template_icon()), true);
+            clear_title();
             return;
         }
 
-        let prefix = extract_account_prefix(config, current_account);
-        let metrics = compute_status_bar_metrics(
-            current_account,
-            config.menu_bar_quota_layout,
-            &config.menu_bar_antigravity_metric,
-        );
-        let stacked =
-            config.menu_bar_quota_layout == MenuBarQuotaLayout::Stacked && metrics.len() == 2;
+        let quotas = extract_dual_ring_quotas(current_account);
+        if !quotas.has_any() {
+            let _ = tray.set_icon_with_as_template(Some(render_brand_template_icon()), true);
+            clear_title();
+            return;
+        }
 
-        let _ = tray.with_inner_tray_icon(move |inner| {
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
-            let Some(status_item) = inner.ns_status_item() else {
-                return;
-            };
-            let Some(button) = status_item.button(mtm) else {
-                return;
-            };
+        // Probe live menu bar appearance so logo & ring colors match dark/light wallpaper.
+        let dark = tray
+            .with_inner_tray_icon(|inner| {
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return true;
+                };
+                inner
+                    .ns_status_item()
+                    .and_then(|item| item.button(mtm))
+                    .map(|btn| is_dark_menu_bar(&btn))
+                    .unwrap_or(true)
+            })
+            .unwrap_or(true);
 
-            let dark = is_dark_menu_bar(&button);
-            let attr = if stacked {
-                build_stacked_attributed_string(&prefix, &metrics[0], &metrics[1], dark)
-            } else {
-                build_horizontal_attributed_string(&prefix, &metrics, dark)
-            };
-
-            button.setImagePosition(NSCellImagePosition::ImageLeft);
-            button.setAttributedTitle(&attr);
-            sync_button_hit_target(&button);
-        });
+        let img = render_logo_and_dual_rings_icon(&quotas, dark);
+        let _ = tray.set_icon_with_as_template(Some(img), false);
+        clear_title();
     }
 
     fn is_dark_menu_bar(button: &NSStatusBarButton) -> bool {
@@ -450,226 +549,6 @@ mod macos_tray {
             return best.to_string().contains("Dark");
         }
         appearance.name().to_string().contains("Dark")
-    }
-
-    /// High-contrast semantic quota color tuned for both dark and light macOS menu bars.
-    fn quota_color(pct: i32, dark: bool) -> Retained<NSColor> {
-        if pct < 0 {
-            return NSColor::labelColor().colorWithAlphaComponent(0.72);
-        }
-        if dark {
-            if pct <= 30 {
-                // Bright Coral Red (#FF6E66) — high legibility on dark translucent menu bar
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.43, 0.40, 1.0)
-            } else if pct <= 60 {
-                // Bright Amber (#FFB847)
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.72, 0.28, 1.0)
-            } else {
-                // Bright Emerald (#47E07A)
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.28, 0.88, 0.48, 1.0)
-            }
-        } else if pct <= 30 {
-            // Deep Crimson (#D60D1A)
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.84, 0.05, 0.10, 1.0)
-        } else if pct <= 60 {
-            // Deep Amber (#BD5700)
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.74, 0.34, 0.0, 1.0)
-        } else {
-            // Deep Emerald (#148F40)
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.08, 0.56, 0.25, 1.0)
-        }
-    }
-
-    fn append_segment(
-        target: &NSMutableAttributedString,
-        text: &str,
-        font: &NSFont,
-        color: &NSColor,
-        paragraph_style: Option<&NSMutableParagraphStyle>,
-    ) {
-        if text.is_empty() {
-            return;
-        }
-        let ns_str = NSString::from_str(text);
-        let seg = unsafe {
-            let dict: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
-                if let Some(p) = paragraph_style {
-                    NSDictionary::from_slices(
-                        &[
-                            NSFontAttributeName,
-                            NSForegroundColorAttributeName,
-                            NSParagraphStyleAttributeName,
-                        ],
-                        &[
-                            &*(font as *const NSFont as *const AnyObject),
-                            &*(color as *const NSColor as *const AnyObject),
-                            &*(p as *const NSMutableParagraphStyle as *const AnyObject),
-                        ],
-                    )
-                } else {
-                    NSDictionary::from_slices(
-                        &[NSFontAttributeName, NSForegroundColorAttributeName],
-                        &[
-                            &*(font as *const NSFont as *const AnyObject),
-                            &*(color as *const NSColor as *const AnyObject),
-                        ],
-                    )
-                };
-            NSAttributedString::initWithString_attributes(
-                NSAttributedString::alloc(),
-                &ns_str,
-                Some(&dict),
-            )
-        };
-        target.appendAttributedString(&seg);
-    }
-
-    fn build_horizontal_attributed_string(
-        prefix: &str,
-        metrics: &[(String, i32)],
-        dark: bool,
-    ) -> Retained<NSAttributedString> {
-        let out = NSMutableAttributedString::new();
-
-        let spacer_font = NSFont::systemFontOfSize(8.0);
-        let primary_font =
-            unsafe { NSFont::monospacedDigitSystemFontOfSize_weight(12.5, NSFontWeightMedium) };
-        let label_font =
-            unsafe { NSFont::monospacedDigitSystemFontOfSize_weight(11.5, NSFontWeightMedium) };
-        let pct_font =
-            unsafe { NSFont::monospacedDigitSystemFontOfSize_weight(12.5, NSFontWeightSemibold) };
-
-        let primary_color = NSColor::labelColor();
-        let secondary_color = NSColor::labelColor().colorWithAlphaComponent(if dark { 0.80 } else { 0.72 });
-
-        // Small breathing space between the template icon and text
-        append_segment(&out, " ", &spacer_font, &primary_color, None);
-
-        if !prefix.is_empty() {
-            append_segment(&out, prefix, &primary_font, &primary_color, None);
-        }
-
-        for (idx, (label, pct)) in metrics.iter().enumerate() {
-            if idx > 0 {
-                append_segment(&out, " · ", &label_font, &secondary_color, None);
-            }
-            append_segment(
-                &out,
-                &format!("{label} "),
-                &label_font,
-                &secondary_color,
-                None,
-            );
-            let color = quota_color(*pct, dark);
-            append_segment(&out, &pct_text(*pct), &pct_font, &color, None);
-        }
-
-        out.into_super()
-    }
-
-    fn measure_width(text: &str, font: &NSFont) -> CGFloat {
-        if text.is_empty() {
-            return 0.0;
-        }
-        let ns_str = NSString::from_str(text);
-        unsafe {
-            let dict: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
-                NSDictionary::from_slices(
-                    &[NSFontAttributeName],
-                    &[&*(font as *const NSFont as *const AnyObject)],
-                );
-            ns_str.sizeWithAttributes(Some(&dict)).width.ceil()
-        }
-    }
-
-    fn build_stacked_attributed_string(
-        prefix: &str,
-        first: &(String, i32),
-        second: &(String, i32),
-        dark: bool,
-    ) -> Retained<NSAttributedString> {
-        let out = NSMutableAttributedString::new();
-
-        let compact_size: CGFloat = 9.5;
-        let line_height: CGFloat = 10.0;
-        let label_font = unsafe {
-            NSFont::monospacedDigitSystemFontOfSize_weight(compact_size, NSFontWeightMedium)
-        };
-        let pct_font = unsafe {
-            NSFont::monospacedDigitSystemFontOfSize_weight(compact_size, NSFontWeightSemibold)
-        };
-
-        let primary_color = NSColor::labelColor();
-        let secondary_color = NSColor::labelColor().colorWithAlphaComponent(if dark { 0.80 } else { 0.72 });
-
-        let lead_prefix = if prefix.is_empty() {
-            " ".to_string()
-        } else {
-            format!(" {prefix}")
-        };
-        let prefix_w = measure_width(&lead_prefix, &label_font);
-        let max_label_w = measure_width(&first.0, &label_font)
-            .max(measure_width(&second.0, &label_font));
-        let max_pct_w = measure_width("100%", &pct_font)
-            .max(measure_width(&pct_text(first.1), &pct_font))
-            .max(measure_width(&pct_text(second.1), &pct_font));
-        let tab_loc = (prefix_w + max_label_w + 5.0 + max_pct_w).ceil();
-
-        let empty_opts: Retained<NSDictionary<objc2_app_kit::NSTextTabOptionKey, AnyObject>> =
-            NSDictionary::new();
-        let right_tab = unsafe {
-            NSTextTab::initWithTextAlignment_location_options(
-                NSTextTab::alloc(),
-                NSTextAlignment::Right,
-                tab_loc,
-                &empty_opts,
-            )
-        };
-        let tabs = NSArray::from_retained_slice(&[right_tab]);
-
-        let p1 = NSMutableParagraphStyle::new();
-        p1.setMinimumLineHeight(line_height);
-        p1.setMaximumLineHeight(line_height);
-        p1.setLineSpacing(0.0);
-        p1.setTabStops(Some(&tabs));
-
-        let p2 = NSMutableParagraphStyle::new();
-        p2.setMinimumLineHeight(line_height);
-        p2.setMaximumLineHeight(line_height);
-        p2.setLineSpacing(0.0);
-        p2.setFirstLineHeadIndent(prefix_w);
-        p2.setTabStops(Some(&tabs));
-
-        // Row 1
-        append_segment(&out, &lead_prefix, &label_font, &primary_color, Some(&p1));
-        append_segment(
-            &out,
-            &format!("{}\t", first.0),
-            &label_font,
-            &secondary_color,
-            Some(&p1),
-        );
-        let c1 = quota_color(first.1, dark);
-        append_segment(
-            &out,
-            &format!("{}\n", pct_text(first.1)),
-            &pct_font,
-            &c1,
-            Some(&p1),
-        );
-
-        // Row 2
-        append_segment(
-            &out,
-            &format!("{}\t", second.0),
-            &label_font,
-            &secondary_color,
-            Some(&p2),
-        );
-        let c2 = quota_color(second.1, dark);
-        append_segment(&out, &pct_text(second.1), &pct_font, &c2, Some(&p2));
-
-        out.into_super()
     }
 
     /// Keep tray-icon's internal click-capturing `TaoTrayTarget` subview sized to the updated button frame.
@@ -683,131 +562,24 @@ mod macos_tray {
     }
 }
 
-// MARK: - Dynamic @2x Pixmap Renderer (Windows / Linux Fallback)
+// MARK: - Non-macOS Tray Renderer (Windows / Linux)
 
-/// Returns `(Image, is_template)`.
-/// `is_template` is `true` only when rendering the pure monochrome icon without colored quota labels.
 #[cfg(not(target_os = "macos"))]
 fn render_tray_pixmap(config: &AppConfig, current_account: Option<&Account>) -> (Image<'static>, bool) {
-    let dark = is_dark_appearance();
-    let primary_fg: [u8; 4] = if dark {
-        [245, 245, 247, 255]
-    } else {
-        [29, 29, 31, 255]
-    };
-    let secondary_fg: [u8; 4] = if dark {
-        [204, 204, 212, 255]
-    } else {
-        [88, 88, 96, 255]
-    };
-
     // Windows system tray expects a crisp square icon; quota details are surfaced in tooltip & popover.
     let square_icon_only = cfg!(target_os = "windows") || !config.menu_bar_quota_enabled;
-
     if square_icon_only {
         let mut pixmap = Pixmap::new(ICON_SIZE, ICON_SIZE).expect("36x36 pixmap");
-        draw_brand_icon(&mut pixmap, 0.0, 0.0, ICON_SIZE as f32, primary_fg);
+        draw_brand_icon(&mut pixmap, 0.0, 0.0, ICON_SIZE as f32, [245, 245, 247, 255]);
         let rgba = unpremultiply_rgba(pixmap.data());
         return (Image::new_owned(rgba, ICON_SIZE, ICON_SIZE), true);
     }
 
-    let prefix = extract_account_prefix(config, current_account);
-
-    let metrics = compute_status_bar_metrics(
-        current_account,
-        config.menu_bar_quota_layout,
-        &config.menu_bar_antigravity_metric,
-    );
-
-    let icon_pad_left = 4.0f32;
-    let icon_gap = 8.0f32;
-    let right_pad = 6.0f32;
-    let text_start_x = icon_pad_left + ICON_SIZE as f32 + icon_gap;
-
-    let stacked = config.menu_bar_quota_layout == MenuBarQuotaLayout::Stacked && metrics.len() == 2;
-
-    if stacked {
-        let font_size = 18.0f32; // 9pt @2x
-        let prefix_w = measure_text(&prefix, font_size);
-        let (ref l1, p1) = metrics[0];
-        let (ref l2, p2) = metrics[1];
-        let v1 = pct_text(p1);
-        let v2 = pct_text(p2);
-
-        let label_w = measure_text(l1, font_size).max(measure_text(l2, font_size));
-        let val_w = measure_text("100%", font_size)
-            .max(measure_text(&v1, font_size))
-            .max(measure_text(&v2, font_size));
-        let col_gap = 6.0f32;
-
-        let total_w = (text_start_x + prefix_w + label_w + col_gap + val_w + right_pad)
-            .ceil()
-            .max(ICON_SIZE as f32 + 20.0) as u32;
-        let mut pixmap = Pixmap::new(total_w, CANVAS_H).unwrap_or_else(|| {
-            Pixmap::new(ICON_SIZE, CANVAS_H).expect("fallback pixmap")
-        });
-
-        let icon_y = ((CANVAS_H - ICON_SIZE) as f32) * 0.5;
-        draw_brand_icon(&mut pixmap, icon_pad_left, icon_y, ICON_SIZE as f32, primary_fg);
-
-        if !prefix.is_empty() {
-            draw_text(&mut pixmap, &prefix, text_start_x, 28.0, font_size, primary_fg);
-        }
-
-        let label_x = text_start_x + prefix_w;
-        let val_right_x = label_x + label_w + col_gap + val_w;
-
-        // Top row
-        draw_text(&mut pixmap, l1, label_x, 19.0, font_size, secondary_fg);
-        let v1_w = measure_text(&v1, font_size);
-        draw_text(&mut pixmap, &v1, val_right_x - v1_w, 19.0, font_size, status_rgba(p1));
-
-        // Bottom row
-        draw_text(&mut pixmap, l2, label_x, 38.0, font_size, secondary_fg);
-        let v2_w = measure_text(&v2, font_size);
-        draw_text(&mut pixmap, &v2, val_right_x - v2_w, 38.0, font_size, status_rgba(p2));
-
-        let rgba = unpremultiply_rgba(pixmap.data());
-        (Image::new_owned(rgba, total_w, CANVAS_H), false)
-    } else {
-        let font_size = 23.0f32; // 11.5pt @2x
-        let mut segments: Vec<(String, [u8; 4])> = Vec::new();
-        if !prefix.is_empty() {
-            segments.push((prefix, primary_fg));
-        }
-        for (idx, (label, pct)) in metrics.iter().enumerate() {
-            if idx > 0 {
-                segments.push((" · ".to_string(), secondary_fg));
-            }
-            segments.push((format!("{label} "), secondary_fg));
-            segments.push((pct_text(*pct), status_rgba(*pct)));
-        }
-
-        let text_w: f32 = segments
-            .iter()
-            .map(|(s, _)| measure_text(s, font_size))
-            .sum();
-        let total_w = (text_start_x + text_w + right_pad)
-            .ceil()
-            .max(ICON_SIZE as f32 + 20.0) as u32;
-
-        let mut pixmap = Pixmap::new(total_w, CANVAS_H).unwrap_or_else(|| {
-            Pixmap::new(ICON_SIZE, CANVAS_H).expect("fallback pixmap")
-        });
-
-        let icon_y = ((CANVAS_H - ICON_SIZE) as f32) * 0.5;
-        draw_brand_icon(&mut pixmap, icon_pad_left, icon_y, ICON_SIZE as f32, primary_fg);
-
-        let mut cursor_x = text_start_x;
-        let baseline_y = 30.0;
-        for (seg, color) in segments {
-            draw_text(&mut pixmap, &seg, cursor_x, baseline_y, font_size, color);
-            cursor_x += measure_text(&seg, font_size);
-        }
-
-        let rgba = unpremultiply_rgba(pixmap.data());
-        (Image::new_owned(rgba, total_w, CANVAS_H), false)
+    let quotas = extract_dual_ring_quotas(current_account);
+    if !quotas.has_any() {
+        return (render_brand_template_icon(), true);
     }
+    (render_logo_and_dual_rings_icon(&quotas, true), false)
 }
 
 /// Draw crisp Antigravity vector brand glyph (ascending apex chevron + orbital arc + dot) into `pixmap`.
@@ -853,103 +625,6 @@ fn draw_brand_icon(pixmap: &mut Pixmap, ox: f32, oy: f32, size: f32, rgba: [u8; 
     }
 }
 
-// MARK: - Text Measurement & Rendering (`ab_glyph` + 5x7 Bitmap Fallback for non-macOS)
-
-#[cfg(not(target_os = "macos"))]
-fn measure_text(text: &str, px_size: f32) -> f32 {
-    if let Some(font) = load_system_font() {
-        let scaled = font.as_scaled(PxScale::from(px_size));
-        let mut width = 0.0f32;
-        let mut prev = None;
-        for ch in text.chars() {
-            let gid = font.glyph_id(ch);
-            if let Some(p) = prev {
-                width += scaled.kern(p, gid);
-            }
-            width += scaled.h_advance(gid);
-            prev = Some(gid);
-        }
-        width
-    } else {
-        let scale = (px_size / 8.0).round().max(1.0);
-        let advance = 6.0 * scale;
-        text.chars().count() as f32 * advance
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn draw_text(
-    pixmap: &mut Pixmap,
-    text: &str,
-    start_x: f32,
-    baseline_y: f32,
-    px_size: f32,
-    rgba: [u8; 4],
-) {
-    if let Some(font) = load_system_font() {
-        let scaled = font.as_scaled(PxScale::from(px_size));
-        let mut caret_x = start_x;
-        let mut prev = None;
-        for ch in text.chars() {
-            let gid = font.glyph_id(ch);
-            if let Some(p) = prev {
-                caret_x += scaled.kern(p, gid);
-            }
-            let glyph = gid.with_scale_and_position(
-                PxScale::from(px_size),
-                ab_glyph::point(caret_x, baseline_y),
-            );
-            if let Some(outlined) = font.outline_glyph(glyph) {
-                let bounds = outlined.px_bounds();
-                outlined.draw(|gx, gy, cov| {
-                    let px = bounds.min.x as i32 + gx as i32;
-                    let py = bounds.min.y as i32 + gy as i32;
-                    blend_pixel(pixmap, px, py, rgba, cov);
-                });
-            }
-            caret_x += scaled.h_advance(gid);
-            prev = Some(gid);
-        }
-    } else {
-        draw_bitmap_text(pixmap, text, start_x, baseline_y, px_size, rgba);
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn blend_pixel(pixmap: &mut Pixmap, x: i32, y: i32, rgba: [u8; 4], coverage: f32) {
-    if x < 0 || y < 0 {
-        return;
-    }
-    let ux = x as u32;
-    let uy = y as u32;
-    if ux >= pixmap.width() || uy >= pixmap.height() {
-        return;
-    }
-    let alpha = ((rgba[3] as f32 / 255.0) * coverage.clamp(0.0, 1.0)).clamp(0.0, 1.0);
-    if alpha <= 0.002 {
-        return;
-    }
-
-    let idx = ((uy * pixmap.width() + ux) * 4) as usize;
-    let data = pixmap.data_mut();
-
-    // tiny-skia stores premultiplied RGBA
-    let sr = (rgba[0] as f32 / 255.0) * alpha;
-    let sg = (rgba[1] as f32 / 255.0) * alpha;
-    let sb = (rgba[2] as f32 / 255.0) * alpha;
-
-    let dr = data[idx] as f32 / 255.0;
-    let dg = data[idx + 1] as f32 / 255.0;
-    let db = data[idx + 2] as f32 / 255.0;
-    let da = data[idx + 3] as f32 / 255.0;
-
-    let inv = 1.0 - alpha;
-    data[idx] = ((sr + dr * inv).clamp(0.0, 1.0) * 255.0).round() as u8;
-    data[idx + 1] = ((sg + dg * inv).clamp(0.0, 1.0) * 255.0).round() as u8;
-    data[idx + 2] = ((sb + db * inv).clamp(0.0, 1.0) * 255.0).round() as u8;
-    data[idx + 3] = ((alpha + da * inv).clamp(0.0, 1.0) * 255.0).round() as u8;
-}
-
 /// Convert premultiplied tiny-skia buffer into straight RGBA required by `tauri::image::Image`.
 fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(premul.len());
@@ -968,89 +643,4 @@ fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
         }
     }
     out
-}
-
-/// Crisp built-in 5x7 pixel bitmap font fallback (zero external dependencies, never panics).
-#[cfg(not(target_os = "macos"))]
-fn draw_bitmap_text(
-    pixmap: &mut Pixmap,
-    text: &str,
-    start_x: f32,
-    baseline_y: f32,
-    px_size: f32,
-    rgba: [u8; 4],
-) {
-    let scale = (px_size / 8.0).round().max(1.0) as i32;
-    let top_y = (baseline_y.round() as i32) - 7 * scale;
-    let mut cursor_x = start_x.round() as i32;
-
-    for ch in text.chars() {
-        let rows = glyph_5x7(ch.to_ascii_uppercase());
-        for (ry, &bits) in rows.iter().enumerate() {
-            for rx in 0..5 {
-                if (bits & (1 << (4 - rx))) != 0 {
-                    for dy in 0..scale {
-                        for dx in 0..scale {
-                            blend_pixel(
-                                pixmap,
-                                cursor_x + rx * scale + dx,
-                                top_y + (ry as i32) * scale + dy,
-                                rgba,
-                                1.0,
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        cursor_x += 6 * scale;
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn glyph_5x7(ch: char) -> [u8; 7] {
-    match ch {
-        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
-        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        '2' => [0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F],
-        '3' => [0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E],
-        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
-        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
-        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
-        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
-        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
-        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
-        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
-        '-' | '—' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
-        '·' | '.' => [0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00],
-        ':' => [0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00],
-        '_' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F],
-        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
-        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
-        'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
-        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
-        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
-        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
-        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        'J' => [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C],
-        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
-        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
-        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
-        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
-        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
-        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
-        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
-        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
-        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
-        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
-        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
-        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
-        _ => [0x00; 7],
-    }
 }

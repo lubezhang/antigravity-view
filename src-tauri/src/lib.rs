@@ -55,8 +55,14 @@ pub fn run() {
         )
         .try_init();
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+    #[cfg_attr(debug_assertions, allow(unused_mut))]
+    let mut builder = tauri::Builder::default();
+
+    // Disable single-instance lock in debug/dev mode so `tauri dev` hot-restarts
+    // and coexists cleanly with an installed release app.
+    #[cfg(not(debug_assertions))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             tray::show_main_window(app);
             let deep_links: Vec<String> = argv
                 .into_iter()
@@ -70,7 +76,10 @@ pub fn run() {
             if !deep_links.is_empty() {
                 handle_deep_link_urls(app, deep_links);
             }
-        }))
+        }));
+    }
+
+    let app = builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
