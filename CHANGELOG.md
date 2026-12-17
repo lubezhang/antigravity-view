@@ -6,6 +6,16 @@ Versions and release notes are automatically maintained by GitHub Actions on pus
 
 
 
+
+## [v0.9.1](https://github.com/lubezhang/antigravity-view/releases/tag/v0.9.1) - 2026-12-17
+
+### Documentation, CI & Chores
+
+- **readme**: document auto-updater, hot-reload dev scripts, and release flow ([`516049f`](https://github.com/lubezhang/antigravity-view/commit/516049f47a4869cdc443f10ef597d2d711cfa258))
+- **release**: restore automatic trigger on push to main ([`83fc4d8`](https://github.com/lubezhang/antigravity-view/commit/83fc4d85f116ea5a338db199594fae072b0a0c1a))
+
+**Full Changelog**: [v0.9.0...v0.9.1](https://github.com/lubezhang/antigravity-view/compare/v0.9.0...v0.9.1)
+
 ## [v0.8.0](https://github.com/lubezhang/antigravity-view/releases/tag/v0.8.0) - 2026-12-17
 
 ### Features
