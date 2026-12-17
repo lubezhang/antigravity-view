@@ -6,6 +6,7 @@ pub mod integrations;
 pub mod mfa_settings;
 pub mod speed_test;
 pub mod token_usage;
+pub mod updater;
 
 use std::sync::Arc;
 
@@ -97,6 +98,7 @@ pub async fn update_config(
     // Re-render tray icon immediately
     state.refresh_tray(&app);
     emit_event(&app, EVENT_CONFIG_CHANGED, &config);
+    state.updater.refresh_snapshot(&app);
 
     Ok(config)
 }

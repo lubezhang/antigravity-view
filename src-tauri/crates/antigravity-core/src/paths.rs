@@ -325,6 +325,15 @@ impl DataPaths {
         self.root_dir.join("config.json")
     }
 
+    pub fn updater_state_file(&self) -> PathBuf {
+        self.root_dir.join("updater_state.json")
+    }
+
+    /// Private temporary directory for staged updater downloads and fallback installers.
+    pub fn updater_temp_dir() -> PathBuf {
+        Self::darwin_user_temp_directory().join("antigravity-view-updater")
+    }
+
     pub fn server_status_file(&self) -> PathBuf {
         self.root_dir.join("server.json")
     }

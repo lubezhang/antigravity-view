@@ -27,15 +27,40 @@ if [ ! -d "$APP_DIR" ]; then
     exit 1
 fi
 
+# Assert embedded CFBundleShortVersionString matches target release version
+INFO_PLIST="$APP_DIR/Contents/Info.plist"
+if [ -f "$INFO_PLIST" ] && [ -x /usr/libexec/PlistBuddy ]; then
+    BUNDLED_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST" 2>/dev/null || true)"
+    if [ -n "$BUNDLED_VERSION" ] && [ "$BUNDLED_VERSION" != "$VERSION" ]; then
+        echo "ERROR: Bundled CFBundleShortVersionString ($BUNDLED_VERSION) != expected version ($VERSION)" >&2
+        exit 1
+    fi
+fi
+
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
 
 ZIP_NAME="AntigravityView-v${VERSION}-macos-${ARCH}.zip"
 DMG_NAME="AntigravityView-v${VERSION}-macos-${ARCH}.dmg"
+UPDATER_TAR_NAME="AntigravityView-v${VERSION}-macos-${ARCH}.app.tar.gz"
 CLI_TAR_NAME="antigravity-view-cli-v${VERSION}-macos-${ARCH}.tar.gz"
 
 echo "==> Creating ZIP archive: ${ZIP_NAME}"
 ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$OUT_DIR/$ZIP_NAME"
+
+echo "==> Creating Updater tar.gz archive: ${UPDATER_TAR_NAME}"
+COPYFILE_DISABLE=1 tar -C "$(dirname "$APP_DIR")" -czf "$OUT_DIR/$UPDATER_TAR_NAME" "$(basename "$APP_DIR")"
+
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+    echo "==> Signing Updater archive with Tauri minisign: ${UPDATER_TAR_NAME}.sig"
+    pnpm tauri signer sign "$OUT_DIR/$UPDATER_TAR_NAME"
+    if [ ! -s "$OUT_DIR/${UPDATER_TAR_NAME}.sig" ]; then
+        echo "ERROR: Expected non-empty signature file at $OUT_DIR/${UPDATER_TAR_NAME}.sig" >&2
+        exit 1
+    fi
+else
+    echo "==> Skipping Tauri updater signing (TAURI_SIGNING_PRIVATE_KEY not set)"
+fi
 
 echo "==> Creating DMG image: ${DMG_NAME}"
 DMG_STAGING="$(mktemp -d "${TMPDIR:-/tmp}/antigravity-view-dmg.XXXXXX")"
@@ -57,7 +82,7 @@ fi
 echo "==> Generating SHA256SUMS.txt"
 (
     cd "$OUT_DIR"
-    shasum -a 256 "$DMG_NAME" "$ZIP_NAME" $([ -f "$CLI_TAR_NAME" ] && echo "$CLI_TAR_NAME") > SHA256SUMS.txt
+    shasum -a 256 "$DMG_NAME" "$ZIP_NAME" "$UPDATER_TAR_NAME" $([ -f "$CLI_TAR_NAME" ] && echo "$CLI_TAR_NAME") > SHA256SUMS.txt
     cp SHA256SUMS.txt "SHA256SUMS-macos-${ARCH}.txt"
 )
 

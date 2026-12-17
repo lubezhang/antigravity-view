@@ -176,6 +176,51 @@ impl Default for AutoSwitchConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdaterConfig {
+    pub auto_check_enabled: bool,
+    pub auto_download_enabled: bool,
+    /// `0` = startup only, otherwise periodic interval in hours (e.g. 6 / 12 / 24).
+    pub check_interval_hours: u32,
+    pub channel: UpdateChannel,
+    pub custom_mirror_prefix: String,
+    pub custom_proxy_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remind_later_until_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_checked_at_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_notified_version: Option<String>,
+}
+
+impl Default for UpdaterConfig {
+    fn default() -> Self {
+        Self {
+            auto_check_enabled: true,
+            auto_download_enabled: false,
+            check_interval_hours: 6,
+            channel: UpdateChannel::Stable,
+            custom_mirror_prefix: String::new(),
+            custom_proxy_url: String::new(),
+            skipped_version: None,
+            remind_later_until_ms: None,
+            last_checked_at_ms: None,
+            last_notified_version: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
@@ -246,6 +291,9 @@ pub struct AppConfig {
     pub scheduled_backup: ScheduledBackupConfig,
     pub webdav: WebDavConfig,
     pub custom_antigravity_data_dir: String,
+
+    // Auto Updater
+    pub updater: UpdaterConfig,
 
     // General & Appearance
     pub language: String,
@@ -323,6 +371,8 @@ impl Default for AppConfig {
             webdav: WebDavConfig::default(),
             custom_antigravity_data_dir: String::new(),
 
+            updater: UpdaterConfig::default(),
+
             language: "zh-Hans".to_string(),
             theme_mode: AppThemeMode::System,
             accent_color_hex: "#0A84FF".to_string(),
@@ -346,6 +396,10 @@ impl AppConfig {
         copy.webdav.password.clear();
         copy.scheduled_backup.custom_backup_dir = None;
         copy.main_window_frame = None;
+        copy.updater.custom_proxy_url.clear();
+        copy.updater.last_checked_at_ms = None;
+        copy.updater.last_notified_version = None;
+        copy.updater.remind_later_until_ms = None;
         copy
     }
 }

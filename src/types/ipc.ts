@@ -270,6 +270,8 @@ export interface AppConfig {
   webdav: WebDavConfig;
   customAntigravityDataDir: string;
 
+  updater: UpdaterConfig;
+
   language: string;
   themeMode: AppThemeMode;
   accentColorHex: string;
@@ -1184,6 +1186,7 @@ export interface BootstrapPayload {
   cockpitToolsDetected: boolean;
   installedBrowsers: InstalledBrowser[];
   dataDir: string;
+  updaterSnapshot: UpdaterSnapshotPayload;
 }
 
 export interface AccountsChangedEvent {
@@ -1249,4 +1252,88 @@ export interface VerificationProgressEvent {
   result: AccountVerificationResult;
   completed: number;
   total: number;
+}
+
+// ============================================================================
+// Auto Updater
+// ============================================================================
+
+export type UpdateChannel = 'stable' | 'beta';
+
+export interface UpdaterConfig {
+  autoCheckEnabled: boolean;
+  autoDownloadEnabled: boolean;
+  checkIntervalHours: number;
+  channel: UpdateChannel;
+  customMirrorPrefix: string;
+  customProxyUrl: string;
+  skippedVersion?: string;
+  remindLaterUntilMs?: number;
+  lastCheckedAtMs?: number;
+  lastNotifiedVersion?: string;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  releaseDate?: string;
+  releaseNotes: string;
+  downloadUrl: string;
+  releasePageUrl: string;
+  targetPlatform: string;
+}
+
+export interface DownloadProgress {
+  downloadedBytes: number;
+  totalBytes?: number;
+  percent?: number;
+  speedBytesPerSec: number;
+}
+
+export type UpdateErrorCode =
+  | 'outbound_disabled'
+  | 'network_unreachable'
+  | 'proxy_error'
+  | 'timeout'
+  | 'manifest_not_found'
+  | 'manifest_invalid'
+  | 'signature_mismatch'
+  | 'disk_space_insufficient'
+  | 'read_only_install_location'
+  | 'sidecar_file_locked'
+  | 'install_failed'
+  | 'cancelled'
+  | 'not_configured';
+
+export interface UpdateError {
+  code: UpdateErrorCode;
+  message: string;
+  detail?: string;
+  recoverable: boolean;
+  fallbackAction?: string;
+}
+
+export type UpdateState =
+  | { status: 'idle' }
+  | { status: 'checking'; manual: boolean }
+  | { status: 'upToDate'; checkedAtMs: number }
+  | { status: 'updateAvailable'; info: UpdateInfo }
+  | { status: 'downloading'; info: UpdateInfo; progress: DownloadProgress }
+  | { status: 'readyToInstall'; info: UpdateInfo; sha256: string }
+  | { status: 'installing'; info: UpdateInfo }
+  | { status: 'error'; error: UpdateError; info?: UpdateInfo };
+
+export interface UpdaterSnapshotPayload {
+  currentVersion: string;
+  buildNumber: string;
+  targetPlatform: string;
+  state: UpdateState;
+  config: UpdaterConfig;
+  effectiveProxySummary: string;
+  releasePageUrl: string;
+  justUpgradedVersion?: string;
+}
+
+export interface UpdaterOpenDialogEvent {
+  source: string;
 }

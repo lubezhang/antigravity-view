@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ask as confirmDialog } from '@tauri-apps/plugin-dialog';
-import { Power, RefreshCw, UserPlus } from 'lucide-react';
-import type { Account, AppConfig, RefreshStatePayload } from '@/types/ipc';
+import { ArrowDownToLine, Power, RefreshCw, RotateCcw, UserPlus } from 'lucide-react';
+import type { Account, AppConfig, RefreshStatePayload, UpdateState } from '@/types/ipc';
 import { ipc, onEvent } from '@/lib/ipc';
 import { getQuotaColorVar, isWeeklyWindow, normalizeTier } from '@/lib/format';
 import { applyThemeMode } from '@/stores/appStore';
@@ -84,6 +84,7 @@ export function TrayPopover() {
     recentlyRefreshedAccountIds: [],
   });
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const [updaterState, setUpdaterState] = useState<UpdateState>({ status: 'idle' });
 
   useEffect(() => {
     let active = true;
@@ -98,6 +99,9 @@ export function TrayPopover() {
         setCurrentAccountId(p.currentAccountId ?? null);
         setConfig(p.config);
         setRefreshState(p.refreshState);
+        if (p.updaterSnapshot) {
+          setUpdaterState(p.updaterSnapshot.state);
+        }
       } catch {
         // ignore in preview
       }
@@ -114,6 +118,12 @@ export function TrayPopover() {
         setConfig(cfg);
       }),
       onEvent.refreshStateChanged((st) => setRefreshState(st)),
+      onEvent.updaterStateChanged((snap) => setUpdaterState(snap.state)),
+      onEvent.updaterDownloadProgress((progress) => {
+        setUpdaterState((cur) =>
+          cur.status === 'downloading' ? { ...cur, progress } : cur,
+        );
+      }),
     ]).then((fns) => {
       if (active) {
         unlisteners.push(...fns);
@@ -344,14 +354,56 @@ export function TrayPopover() {
       <div className="h-px w-full shrink-0" style={{ backgroundColor: 'var(--border-hairline)' }} />
 
       {/* Footer */}
-      <div className="flex shrink-0 items-center justify-between px-3 py-2">
-        <button
-          type="button"
-          onClick={() => void ipc.showMainWindow()}
-          className="btn-bezel rounded-[8px] px-2.5 py-1 text-[11.5px] font-medium"
-        >
-          主窗口
-        </button>
+      <div className="flex shrink-0 items-center justify-between gap-1.5 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void ipc.showMainWindow()}
+            className="btn-bezel shrink-0 rounded-[8px] px-2.5 py-1 text-[11.5px] font-medium"
+          >
+            主窗口
+          </button>
+          {(updaterState.status === 'updateAvailable' ||
+            updaterState.status === 'downloading' ||
+            updaterState.status === 'readyToInstall') && (
+            <button
+              type="button"
+              onClick={() => void ipc.updaterOpenDialogFromTray()}
+              title="打开主窗口查看应用更新"
+              className="inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition-all hover:brightness-105 active:scale-95"
+              style={{
+                backgroundColor:
+                  updaterState.status === 'readyToInstall'
+                    ? 'color-mix(in srgb, var(--color-green) 16%, var(--bg-card))'
+                    : 'color-mix(in srgb, var(--color-accent) 16%, var(--bg-card))',
+                borderColor:
+                  updaterState.status === 'readyToInstall'
+                    ? 'color-mix(in srgb, var(--color-green) 42%, var(--border-hairline))'
+                    : 'color-mix(in srgb, var(--color-accent) 42%, var(--border-hairline))',
+                color:
+                  updaterState.status === 'readyToInstall'
+                    ? 'var(--color-green)'
+                    : 'var(--color-accent)',
+              }}
+            >
+              {updaterState.status === 'downloading' ? (
+                <SpinnerIcon size={10} color="var(--color-accent)" />
+              ) : updaterState.status === 'readyToInstall' ? (
+                <RotateCcw size={10.5} />
+              ) : (
+                <ArrowDownToLine size={10.5} />
+              )}
+              <span className="tabular-nums truncate">
+                {updaterState.status === 'updateAvailable' && `v${updaterState.info.latestVersion}`}
+                {updaterState.status === 'downloading' &&
+                  (updaterState.progress.percent != null
+                    ? `${Math.round(updaterState.progress.percent)}%`
+                    : '下载中')}
+                {updaterState.status === 'readyToInstall' && '重启更新'}
+              </span>
+            </button>
+          )}
+        </div>
         <div className="flex items-center gap-1">
           <button
             type="button"

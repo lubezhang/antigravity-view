@@ -33,6 +33,7 @@ import type {
 } from '@/types/ipc';
 
 export type NavSection = 'dashboard' | 'accounts' | 'tokenUsage' | 'speedTest' | 'mfaVault';
+export type SettingsTabId = 'general' | 'quota' | 'backup' | 'about';
 
 const SIDEBAR_STORAGE_KEY = 'agv.sidebarCollapsed';
 
@@ -60,6 +61,7 @@ export interface AppStoreState {
   sidebarCollapsed: boolean;
   showCommandPalette: boolean;
   showSettings: boolean;
+  settingsTab: SettingsTabId;
   addAccountModalOpen: boolean;
   rtExtractorModalOpen: boolean;
   rtExtractorAccountIds: string[] | null;
@@ -118,7 +120,8 @@ export interface AppStoreState {
   setSelectedSection: (section: NavSection) => void;
   toggleSidebar: () => void;
   setShowCommandPalette: (open: boolean) => void;
-  setShowSettings: (open: boolean) => void;
+  setShowSettings: (open: boolean, tab?: SettingsTabId) => void;
+  setSettingsTab: (tab: SettingsTabId) => void;
   openAddAccountModal: () => void;
   closeAddAccountModal: () => void;
   openRtExtractorModal: (accountIds?: string[] | null) => void;
@@ -195,6 +198,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   sidebarCollapsed: readSidebarCollapsed(),
   showCommandPalette: false,
   showSettings: false,
+  settingsTab: 'general',
   addAccountModalOpen: false,
   rtExtractorModalOpen: false,
   rtExtractorAccountIds: null,
@@ -248,6 +252,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   applyBootstrap: (p) => {
     applyThemeMode(p.config.themeMode);
+    if (p.updaterSnapshot) {
+      const snap = p.updaterSnapshot;
+      void import('@/stores/updaterStore').then(({ useUpdaterStore }) => {
+        useUpdaterStore.getState().applySnapshot(snap);
+      });
+    }
     set({
       bootstrapped: true,
       bootstrapError: null,
@@ -448,7 +458,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ sidebarCollapsed: next });
   },
   setShowCommandPalette: (showCommandPalette) => set({ showCommandPalette }),
-  setShowSettings: (showSettings) => set({ showSettings }),
+  setShowSettings: (showSettings, tab) =>
+    set((cur) => ({
+      showSettings,
+      settingsTab: tab ?? cur.settingsTab,
+    })),
+  setSettingsTab: (settingsTab) => set({ settingsTab }),
   openAddAccountModal: () => set({ addAccountModalOpen: true }),
   closeAddAccountModal: () => set({ addAccountModalOpen: false, oauthStatus: null }),
   openRtExtractorModal: (accountIds = null) =>

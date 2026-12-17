@@ -13,6 +13,8 @@ use antigravity_services::token_usage::{PaginatedTokenUsageReport, RehydrateHook
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
+use crate::updater::UpdaterSnapshotPayload;
+
 // MARK: - Event Name Constants
 
 pub const EVENT_ACCOUNTS_CHANGED: &str = "accounts:changed";
@@ -31,6 +33,9 @@ pub const EVENT_BACKUP_MIGRATION_PROGRESS: &str = "backup:migration_progress";
 pub const EVENT_DEEP_LINK_RECEIVED: &str = "deep_link:received";
 pub const EVENT_TOAST: &str = "app:toast";
 pub const EVENT_VERIFICATION_PROGRESS: &str = "wakeup:verification_progress";
+pub const EVENT_UPDATER_STATE_CHANGED: &str = "updater:state_changed";
+pub const EVENT_UPDATER_DOWNLOAD_PROGRESS: &str = "updater:download_progress";
+pub const EVENT_UPDATER_OPEN_DIALOG: &str = "updater:open_dialog";
 
 // MARK: - Shared Composite Payloads (used by both Bootstrap and Events)
 
@@ -119,6 +124,7 @@ pub struct BootstrapPayload {
     pub cockpit_tools_detected: bool,
     pub installed_browsers: Vec<InstalledBrowser>,
     pub data_dir: String,
+    pub updater_snapshot: UpdaterSnapshotPayload,
 }
 
 // MARK: - Event Payloads

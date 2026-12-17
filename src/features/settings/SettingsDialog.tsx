@@ -1,11 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import {
+  ArrowDownToLine,
+  Check,
   Cloud,
   Database,
+  ExternalLink,
   FolderOpen,
+  Globe,
+  Info,
   Monitor,
   Moon,
   RefreshCw,
+  ShieldCheck,
   Sliders,
   Sun,
 } from 'lucide-react';
@@ -16,19 +23,23 @@ import type {
   DesktopLayoutPreset,
   DesktopPermissionPreset,
   MenuBarQuotaLayout,
+  UpdaterConfig,
   WebDavRemoteBackupItem,
 } from '@/types/ipc';
 import { ipc } from '@/lib/ipc';
-import { useAppStore } from '@/stores/appStore';
+import { useAppStore, type SettingsTabId } from '@/stores/appStore';
+import { useUpdaterStore } from '@/stores/updaterStore';
+import { AppBrandIcon } from '@/components/icons/BrandIcons';
 import { GlassSelect, Modal, SegmentedControl, SpinnerIcon } from '@/components/ui/Primitives';
 import { StatusPill } from '@/components/ui/TierBadge';
 
-type SettingsTab = 'general' | 'quota' | 'backup';
+type SettingsTab = SettingsTabId;
 
 const TAB_OPTIONS: { value: SettingsTab; label: string }[] = [
   { value: 'general', label: '常用' },
   { value: 'quota', label: '配额与切号' },
   { value: 'backup', label: '数据与备份' },
+  { value: 'about', label: '关于与更新' },
 ];
 
 const THEME_OPTIONS: { value: AppThemeMode; label: string; icon: ReactNode }[] = [
@@ -40,6 +51,8 @@ const THEME_OPTIONS: { value: AppThemeMode; label: string; icon: ReactNode }[] =
 export function SettingsDialog() {
   const open = useAppStore((s) => s.showSettings);
   const setOpen = useAppStore((s) => s.setShowSettings);
+  const tab = useAppStore((s) => s.settingsTab);
+  const setTab = useAppStore((s) => s.setSettingsTab);
   const config = useAppStore((s) => s.config);
   const updateConfig = useAppStore((s) => s.updateConfig);
   const clients = useAppStore((s) => s.clients);
@@ -47,13 +60,36 @@ export function SettingsDialog() {
   const reloadAllData = useAppStore((s) => s.reloadAllData);
   const showToast = useAppStore((s) => s.showToast);
 
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const updaterState = useUpdaterStore((s) => s.state);
+  const updaterConfig = useUpdaterStore((s) => s.config);
+  const currentVersion = useUpdaterStore((s) => s.currentVersion);
+  const buildNumber = useUpdaterStore((s) => s.buildNumber);
+  const targetPlatform = useUpdaterStore((s) => s.targetPlatform);
+  const effectiveProxySummary = useUpdaterStore((s) => s.effectiveProxySummary);
+  const releasePageUrl = useUpdaterStore((s) => s.releasePageUrl);
+  const checkForUpdates = useUpdaterStore((s) => s.checkForUpdates);
+  const saveUpdaterConfig = useUpdaterStore((s) => s.saveConfig);
+  const clearSkippedVersion = useUpdaterStore((s) => s.clearSkippedVersion);
+  const setUpdaterDialogOpen = useUpdaterStore((s) => s.setDialogOpen);
+  const installAndRestart = useUpdaterStore((s) => s.installAndRestart);
+
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [loadingWebDav, setLoadingWebDav] = useState(false);
   const [restoringFile, setRestoringFile] = useState<string | null>(null);
   const [webdavBackups, setWebdavBackups] = useState<WebDavRemoteBackupItem[]>([]);
+  const [mirrorDraft, setMirrorDraft] = useState('');
+  const [proxyDraft, setProxyDraft] = useState('');
+  const [savingNetUpdater, setSavingNetUpdater] = useState(false);
 
-  if (!config) return null;
+  const activeUpdaterCfg: UpdaterConfig | undefined = updaterConfig ?? config?.updater;
+
+  useEffect(() => {
+    if (!open || !activeUpdaterCfg) return;
+    setMirrorDraft(activeUpdaterCfg.customMirrorPrefix);
+    setProxyDraft(activeUpdaterCfg.customProxyUrl);
+  }, [open, activeUpdaterCfg?.customMirrorPrefix, activeUpdaterCfg?.customProxyUrl]);
+
+  if (!config || !activeUpdaterCfg) return null;
 
   const patch = (partial: Partial<AppConfig>) => {
     void updateConfig(partial);
@@ -71,6 +107,48 @@ export function SettingsDialog() {
 
   const patchWebDav = (partial: Partial<AppConfig['webdav']>) => {
     void updateConfig({ webdav: { ...config.webdav, ...partial } });
+  };
+
+  const patchUpdater = (partial: Partial<UpdaterConfig>) => {
+    void saveUpdaterConfig(partial);
+  };
+
+  const netDraftDirty =
+    mirrorDraft.trim() !== activeUpdaterCfg.customMirrorPrefix.trim() ||
+    proxyDraft.trim() !== activeUpdaterCfg.customProxyUrl.trim();
+
+  const handleSaveUpdaterNetwork = async () => {
+    if (savingNetUpdater) return;
+    setSavingNetUpdater(true);
+    try {
+      const ok = await saveUpdaterConfig({
+        customMirrorPrefix: mirrorDraft.trim(),
+        customProxyUrl: proxyDraft.trim(),
+      });
+      if (ok) {
+        showToast('更新网络与镜像设置已保存', 'success');
+      }
+    } finally {
+      setSavingNetUpdater(false);
+    }
+  };
+
+  const handleResetUpdaterNetwork = async () => {
+    if (savingNetUpdater) return;
+    setSavingNetUpdater(true);
+    try {
+      const ok = await saveUpdaterConfig({
+        customMirrorPrefix: '',
+        customProxyUrl: '',
+      });
+      if (ok) {
+        setMirrorDraft('');
+        setProxyDraft('');
+        showToast('已恢复默认更新网络设置', 'info');
+      }
+    } finally {
+      setSavingNetUpdater(false);
+    }
   };
 
   const hasAnyClient =
@@ -579,6 +657,268 @@ export function SettingsDialog() {
                   ))}
                 </div>
               )}
+            </SectionCard>
+          </>
+        )}
+
+        {tab === 'about' && (
+          <>
+            <SectionCard title="版本信息与自动更新" icon={<Info size={14} />}>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+                <div className="flex items-center gap-3">
+                  <AppBrandIcon size={40} />
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-[14px] font-semibold">
+                        Antigravity View
+                      </span>
+                      <span
+                        className="tabular-nums rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--bg-pill)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        v{currentVersion} (Build {buildNumber})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
+                      <span>平台：{targetPlatform}</span>
+                      {activeUpdaterCfg.lastCheckedAtMs && (
+                        <>
+                          <span>·</span>
+                          <span className="tabular-nums">
+                            上次检查：{new Date(activeUpdaterCfg.lastCheckedAtMs).toLocaleString('zh-CN')}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {updaterState.status === 'checking' && <StatusPill tone="blue" text="检查中…" />}
+                  {updaterState.status === 'upToDate' && <StatusPill tone="green" text="已是最新" />}
+                  {updaterState.status === 'updateAvailable' && (
+                    <StatusPill tone="blue" text={`新版本 v${updaterState.info.latestVersion}`} />
+                  )}
+                  {updaterState.status === 'downloading' && (
+                    <StatusPill
+                      tone="purple"
+                      text={
+                        updaterState.progress.percent != null
+                          ? `下载中 ${Math.round(updaterState.progress.percent)}%`
+                          : '下载中…'
+                      }
+                    />
+                  )}
+                  {updaterState.status === 'readyToInstall' && (
+                    <StatusPill tone="green" text="已下载就绪" />
+                  )}
+                  {updaterState.status === 'error' && <StatusPill tone="red" text="检查受阻" />}
+
+                  {updaterState.status === 'readyToInstall' ? (
+                    <button
+                      type="button"
+                      onClick={() => void installAndRestart(false)}
+                      className="inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-all active:scale-95"
+                      style={{ backgroundColor: 'var(--color-green)' }}
+                    >
+                      <span>立即重启安装</span>
+                    </button>
+                  ) : updaterState.status === 'updateAvailable' ||
+                    updaterState.status === 'downloading' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        setUpdaterDialogOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-all active:scale-95"
+                      style={{ backgroundColor: 'var(--color-accent)' }}
+                    >
+                      <ArrowDownToLine size={13} />
+                      <span>查看更新 v{updaterState.info.latestVersion}</span>
+                    </button>
+                  ) : (
+                    <>
+                      {updaterState.status === 'error' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpen(false);
+                            setUpdaterDialogOpen(true);
+                          }}
+                          className="rounded-[8px] border px-3 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                          style={{
+                            backgroundColor: 'var(--bg-card)',
+                            borderColor: 'var(--border-hairline)',
+                            color: 'var(--text-primary)',
+                          }}
+                        >
+                          查看详情
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={updaterState.status === 'checking'}
+                        onClick={() => void checkForUpdates(true, true)}
+                        className="inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-all active:scale-95 disabled:opacity-50"
+                        style={{ backgroundColor: 'var(--color-accent)' }}
+                      >
+                        {updaterState.status === 'checking' ? (
+                          <SpinnerIcon size={12} color="#fff" />
+                        ) : (
+                          <RefreshCw size={12.5} />
+                        )}
+                        <span>检查更新</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </SectionCard>
+
+            <SectionCard title="自动更新策略" icon={<ShieldCheck size={14} />}>
+              <ToggleRow
+                label="后台自动检查更新"
+                checked={activeUpdaterCfg.autoCheckEnabled}
+                onChange={(v) => patchUpdater({ autoCheckEnabled: v })}
+              />
+              <ToggleRow
+                label="发现新版本时后台自动下载（静默下载完成后提醒重启）"
+                checked={activeUpdaterCfg.autoDownloadEnabled}
+                onChange={(v) => patchUpdater({ autoDownloadEnabled: v })}
+              />
+              <SelectRow
+                label="自动检查频率"
+                value={String(activeUpdaterCfg.checkIntervalHours)}
+                onChange={(v) => patchUpdater({ checkIntervalHours: Number.parseInt(v, 10) || 0 })}
+                options={[
+                  { value: '6', label: '每 6 小时' },
+                  { value: '12', label: '每 12 小时' },
+                  { value: '24', label: '每天一次' },
+                  { value: '0', label: '仅启动时检查' },
+                ]}
+              />
+              <div className="flex items-center justify-between gap-4 py-0.5">
+                <span className="text-[12.5px]" style={{ color: 'var(--text-primary)' }}>
+                  更新通道
+                </span>
+                <div className="flex items-center gap-2">
+                  <StatusPill tone="blue" text="稳定版 (Stable)" />
+                  <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                    Beta 通道预留
+                  </span>
+                </div>
+              </div>
+
+              {activeUpdaterCfg.skippedVersion && (
+                <>
+                  <Divider />
+                  <div className="flex items-center justify-between gap-3 py-0.5">
+                    <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                      已忽略版本：v{activeUpdaterCfg.skippedVersion}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void clearSkippedVersion()}
+                      className="rounded-[7px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                      style={{
+                        backgroundColor: 'var(--bg-card)',
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--color-accent)',
+                      }}
+                    >
+                      恢复提醒
+                    </button>
+                  </div>
+                </>
+              )}
+            </SectionCard>
+
+            <SectionCard title="网络代理与镜像加速" icon={<Globe size={14} />}>
+              <div className="flex items-center justify-between gap-3 py-0.5">
+                <span className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                  当前生效网络路径
+                </span>
+                <StatusPill tone="gray" text={effectiveProxySummary} />
+              </div>
+              <TextRow
+                label="自定义镜像加速前缀 (HTTPS)"
+                value={mirrorDraft}
+                onChange={setMirrorDraft}
+                placeholder="留空直连 GitHub Releases（例：https://mirror.example.com）"
+              />
+              <TextRow
+                label="更新专用代理（留空继承应用/系统代理）"
+                value={proxyDraft}
+                onChange={setProxyDraft}
+                placeholder="例：http://127.0.0.1:7897 或 socks5://127.0.0.1:10808"
+              />
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={!netDraftDirty || savingNetUpdater}
+                  onClick={() => void handleSaveUpdaterNetwork()}
+                  className="inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-medium text-white transition-all active:scale-95 disabled:opacity-45"
+                  style={{ backgroundColor: 'var(--color-accent)' }}
+                >
+                  {savingNetUpdater ? <SpinnerIcon size={11.5} color="#fff" /> : <Check size={12.5} />}
+                  <span>保存网络设置</span>
+                </button>
+                {(mirrorDraft.trim() !== '' ||
+                  proxyDraft.trim() !== '' ||
+                  activeUpdaterCfg.customMirrorPrefix !== '' ||
+                  activeUpdaterCfg.customProxyUrl !== '') && (
+                  <button
+                    type="button"
+                    disabled={savingNetUpdater}
+                    onClick={() => void handleResetUpdaterNetwork()}
+                    className="rounded-[8px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-hairline)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    恢复默认
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] leading-[1.5]" style={{ color: 'var(--text-tertiary)' }}>
+                镜像前缀会同步加速清单拉取与安装包下载，且失败时自动回退官方源。无论经由何种网络路径，安装包均强制使用客户端内置 minisign 公钥执行本地离线加密验签。
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void openUrl(releasePageUrl)}
+                  className="inline-flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-hairline)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <ExternalLink size={12.5} />
+                  <span>查看 GitHub Releases</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openUrl('https://github.com/lubezhang/antigravity-view/blob/main/CHANGELOG.md')
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-hairline)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <ExternalLink size={12.5} />
+                  <span>查看更新日志</span>
+                </button>
+              </div>
             </SectionCard>
           </>
         )}
