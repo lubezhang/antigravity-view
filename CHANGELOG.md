@@ -5,6 +5,19 @@ Versions and release notes are automatically maintained by GitHub Actions on pus
 
 
 
+
+## [v0.8.0](https://github.com/lubezhang/antigravity-view/releases/tag/v0.8.0) - 2026-12-17
+
+### Features
+
+- **ui,dev**: dual-ring menu bar icon, 2FA & account UI polish, and Tauri hot-reload workflow ([`1665f9e`](https://github.com/lubezhang/antigravity-view/commit/1665f9e8df53ae36b7c41af8d07d8c6fa1c479b5))
+
+### Bug Fixes
+
+- **tray**: improve macOS menu bar clarity with native AppKit rendering and remove popover recommendation ([`005209d`](https://github.com/lubezhang/antigravity-view/commit/005209d6d5389d0934c65816a8f259caf8389b3a))
+
+**Full Changelog**: [v0.7.0...v0.8.0](https://github.com/lubezhang/antigravity-view/compare/v0.7.0...v0.8.0)
+
 ## [v0.7.0](https://github.com/lubezhang/antigravity-view/releases/tag/v0.7.0) - 2026-12-16
 
 ### Features
