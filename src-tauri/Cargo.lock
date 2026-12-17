@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "antigravity-cli"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "antigravity-core",
  "futures-util",
@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "antigravity-core"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "antigravity-services"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "antigravity-core",
  "async-trait",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "antigravity-view"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "ab_glyph",
  "antigravity-core",

@@ -7,6 +7,15 @@ Versions and release notes are automatically maintained by GitHub Actions on pus
 
 
 
+
+## [v0.9.2](https://github.com/lubezhang/antigravity-view/releases/tag/v0.9.2) - 2026-12-17
+
+### Bug Fixes
+
+- **updater**: configure signing pubkey and classify release JSON errors ([`d2f32e0`](https://github.com/lubezhang/antigravity-view/commit/d2f32e0e43d1060981854f429ed079514e8d4df8))
+
+**Full Changelog**: [v0.9.1...v0.9.2](https://github.com/lubezhang/antigravity-view/compare/v0.9.1...v0.9.2)
+
 ## [v0.9.1](https://github.com/lubezhang/antigravity-view/releases/tag/v0.9.1) - 2026-12-17
 
 ### Documentation, CI & Chores
