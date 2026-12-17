@@ -42,6 +42,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
     outputs:
       should_release: ${{ steps.gate.outputs.should_release }}
+      require_updater_signing: ${{ steps.signing_gate.outputs.require_updater_signing }}
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
       prev_tag: ${{ steps.ver.outputs.prev_tag }}
@@ -71,6 +72,26 @@ jobs:
           else
             echo "Proceeding with release ${{ steps.ver.outputs.tag }} (bump=${{ steps.ver.outputs.bump }}, commits=${{ steps.ver.outputs.commit_count }})"
             echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify updater signing configuration
+        id: signing_gate
+        if: steps.gate.outputs.should_release == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          PUBKEY="$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json", encoding="utf-8")).get("plugins", {}).get("updater", {}).get("pubkey", "").strip())')"
+          CLEAN_KEY="$(printf '%s' "${TAURI_SIGNING_PRIVATE_KEY:-}" | python3 -c 'import sys; print(sys.stdin.read().strip(), end="")')"
+          if [ -n "$PUBKEY" ]; then
+            echo "require_updater_signing=true" >> "$GITHUB_OUTPUT"
+            if [ -z "$CLEAN_KEY" ]; then
+              echo "::error::src-tauri/tauri.conf.json has a non-empty plugins.updater.pubkey, but GitHub Repository Secret TAURI_SIGNING_PRIVATE_KEY is missing or empty. Configure TAURI_SIGNING_PRIVATE_KEY under Settings -> Secrets and variables -> Actions -> Repository secrets before releasing so latest.json and .sig assets are generated."
+              exit 1
+            fi
+            echo "Updater signing verified: pubkey is configured and TAURI_SIGNING_PRIVATE_KEY secret is present."
+          else
+            echo "require_updater_signing=false" >> "$GITHUB_OUTPUT"
+            echo "Updater pubkey is empty; updater manifest signing is optional for this build."
           fi
 
   build-macos:
@@ -130,6 +151,7 @@ jobs:
       - name: Build & package macOS release artifacts
         env:
           TARGET_TRIPLE: ${{ matrix.target }}
+          REQUIRE_UPDATER_SIGNING: ${{ needs.prepare.outputs.require_updater_signing }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -195,6 +217,7 @@ jobs:
       - name: Build & package Windows release artifacts
         shell: pwsh
         env:
+          REQUIRE_UPDATER_SIGNING: ${{ needs.prepare.outputs.require_updater_signing }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -259,6 +282,8 @@ jobs:
             --out "build/release/RELEASE_NOTES.md"
 
       - name: Generate Tauri updater manifest (latest.json)
+        env:
+          REQUIRE_UPDATER_SIGNING: ${{ needs.prepare.outputs.require_updater_signing }}
         run: |
           shopt -s nullglob
           sig_files=(build/release/*.sig)
@@ -270,8 +295,11 @@ jobs:
               --release-notes "build/release/RELEASE_NOTES.md" \
               --required-platforms "darwin-aarch64,darwin-x86_64,windows-x86_64" \
               --out "build/release/latest.json"
+          elif [ "${REQUIRE_UPDATER_SIGNING:-false}" = "true" ]; then
+            echo "::error::Expected updater .sig files because plugins.updater.pubkey is configured, but none were found. Aborting release to avoid publishing a broken Release without latest.json."
+            exit 1
           else
-            echo "::warning::No .sig files found (TAURI_SIGNING_PRIVATE_KEY not configured); skipping latest.json generation."
+            echo "::warning::No .sig files found (updater pubkey and signing key not configured); skipping latest.json generation."
           fi
 
       - name: Sync version files, update CHANGELOG.md, commit & create git tag
@@ -300,7 +328,12 @@ jobs:
       - name: Publish GitHub Release (Draft-then-Publish atomic rollout)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRE_UPDATER_SIGNING: ${{ needs.prepare.outputs.require_updater_signing }}
         run: |
+          if [ "${REQUIRE_UPDATER_SIGNING:-false}" = "true" ] && [ ! -s "build/release/latest.json" ]; then
+            echo "::error::Missing build/release/latest.json while updater signing is required. Aborting GitHub Release publish."
+            exit 1
+          fi
           shopt -s nullglob
           binary_assets=(
             build/release/*.dmg

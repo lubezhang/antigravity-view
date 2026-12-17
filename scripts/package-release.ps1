@@ -97,16 +97,26 @@ if ($NsisSource) {
     }
     $Artifacts += $NsisName
 
-    if (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+    $TrimmedSigningKey = if ($null -ne $env:TAURI_SIGNING_PRIVATE_KEY) { $env:TAURI_SIGNING_PRIVATE_KEY.Trim() } else { "" }
+    $RequireSigning = @("true", "1") -contains ([string]$env:REQUIRE_UPDATER_SIGNING).Trim().ToLowerInvariant()
+    if (-not [string]::IsNullOrWhiteSpace($TrimmedSigningKey)) {
         Write-Host "==> Signing Windows NSIS updater artifact: $NsisName.sig"
-        & pnpm tauri signer sign $NsisDest
-        if ($LASTEXITCODE -ne 0) {
-            throw "pnpm tauri signer sign failed with exit code $LASTEXITCODE"
+        $PreviousSigningKey = $env:TAURI_SIGNING_PRIVATE_KEY
+        try {
+            $env:TAURI_SIGNING_PRIVATE_KEY = $TrimmedSigningKey
+            & pnpm tauri signer sign --app-version $Version $NsisDest
+            if ($LASTEXITCODE -ne 0) {
+                throw "pnpm tauri signer sign failed with exit code $LASTEXITCODE"
+            }
+        } finally {
+            $env:TAURI_SIGNING_PRIVATE_KEY = $PreviousSigningKey
         }
         $SigPath = "$NsisDest.sig"
         if (-not (Test-Path -LiteralPath $SigPath) -or (Get-Item -LiteralPath $SigPath).Length -eq 0) {
             throw "Expected non-empty signature file at $SigPath"
         }
+    } elseif ($RequireSigning) {
+        throw "REQUIRE_UPDATER_SIGNING is enabled but TAURI_SIGNING_PRIVATE_KEY is empty"
     } else {
         Write-Host "==> Skipping Tauri updater signing (TAURI_SIGNING_PRIVATE_KEY not set)"
     }

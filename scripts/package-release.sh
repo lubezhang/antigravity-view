@@ -51,13 +51,17 @@ ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$OUT_DIR/$ZIP_NAME"
 echo "==> Creating Updater tar.gz archive: ${UPDATER_TAR_NAME}"
 COPYFILE_DISABLE=1 tar -C "$(dirname "$APP_DIR")" -czf "$OUT_DIR/$UPDATER_TAR_NAME" "$(basename "$APP_DIR")"
 
-if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+CLEAN_SIGNING_KEY="$(printf '%s' "${TAURI_SIGNING_PRIVATE_KEY:-}" | python3 -c 'import sys; print(sys.stdin.read().strip(), end="")')"
+if [ -n "$CLEAN_SIGNING_KEY" ]; then
     echo "==> Signing Updater archive with Tauri minisign: ${UPDATER_TAR_NAME}.sig"
-    pnpm tauri signer sign "$OUT_DIR/$UPDATER_TAR_NAME"
+    TAURI_SIGNING_PRIVATE_KEY="$CLEAN_SIGNING_KEY" pnpm tauri signer sign --app-version "$VERSION" "$OUT_DIR/$UPDATER_TAR_NAME"
     if [ ! -s "$OUT_DIR/${UPDATER_TAR_NAME}.sig" ]; then
         echo "ERROR: Expected non-empty signature file at $OUT_DIR/${UPDATER_TAR_NAME}.sig" >&2
         exit 1
     fi
+elif [ "${REQUIRE_UPDATER_SIGNING:-false}" = "true" ] || [ "${REQUIRE_UPDATER_SIGNING:-0}" = "1" ]; then
+    echo "ERROR: REQUIRE_UPDATER_SIGNING is enabled but TAURI_SIGNING_PRIVATE_KEY is empty" >&2
+    exit 1
 else
     echo "==> Skipping Tauri updater signing (TAURI_SIGNING_PRIVATE_KEY not set)"
 fi
