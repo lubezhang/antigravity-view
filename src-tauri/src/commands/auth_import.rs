@@ -235,8 +235,21 @@ pub async fn oauth_submit_manual_callback(
     }
 
     // Fallback: user pasted a callback URL containing its own redirect URI without an active listener
-    let redirect_uri = tauri::Url::parse(raw_url.trim())
+    let trimmed_raw = raw_url.trim();
+    let candidate_url = if trimmed_raw.starts_with("http://") || trimmed_raw.starts_with("https://")
+    {
+        trimmed_raw.to_string()
+    } else if trimmed_raw
+        .split_once('?')
+        .is_some_and(|(before_q, _)| !before_q.starts_with('/') && !before_q.contains('='))
+    {
+        format!("http://{trimmed_raw}")
+    } else {
+        trimmed_raw.to_string()
+    };
+    let redirect_uri = tauri::Url::parse(&candidate_url)
         .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
         .map(|mut u| {
             u.set_query(None);
             u.set_fragment(None);

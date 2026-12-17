@@ -248,7 +248,8 @@ impl OAuthCallbackServer {
         }
     }
 
-    /// Parse full `http(s)://...`, relative `/oauth-callback?...`, or raw query string `code=...&state=...`.
+    /// Parse full `http(s)://...`, host-relative `localhost:<port>/oauth-callback?...`,
+    /// relative `/oauth-callback?...`, or raw query string `code=...&state=...`.
     pub fn parse_manual_callback_url(
         raw: &str,
         expected_state: Option<&str>,
@@ -261,13 +262,19 @@ impl OAuthCallbackServer {
             ));
         }
 
-        let normalized = if trimmed.contains("://") {
+        let normalized = if has_leading_url_scheme(trimmed) {
             trimmed.to_string()
         } else if trimmed.starts_with('/') {
             format!("http://localhost{trimmed}")
+        } else if let Some(rest) = trimmed.strip_prefix('?') {
+            format!("http://localhost{}?{rest}", Self::CALLBACK_PATH)
+        } else if trimmed
+            .split_once('?')
+            .is_some_and(|(before_q, _)| !before_q.contains('='))
+        {
+            format!("http://{trimmed}")
         } else {
-            let cleaned = trimmed.strip_prefix('?').unwrap_or(trimmed);
-            format!("http://localhost{}?{cleaned}", Self::CALLBACK_PATH)
+            format!("http://localhost{}?{trimmed}", Self::CALLBACK_PATH)
         };
 
         let url = Url::parse(&normalized).map_err(|e| {
@@ -496,6 +503,21 @@ impl OAuthCallbackServer {
     }
 }
 
+/// Returns `true` only when `s` starts with a valid RFC 3986 scheme followed by `://`
+/// (e.g. `http://` or `https://`), avoiding false positives when `://` appears inside
+/// query parameters such as `iss=https://accounts.google.com`.
+fn has_leading_url_scheme(s: &str) -> bool {
+    let Some((scheme, _)) = s.split_once("://") else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_alphabetic()
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
 async fn accept_loop(
     listener: TcpListener,
     expected_state: String,
@@ -705,6 +727,33 @@ mod tests {
         .unwrap();
         assert_eq!(r4.code, "qmark");
 
+        // Google OAuth callbacks include `iss=https://accounts.google.com` and URL scopes containing `://`
+        let r5 = OAuthCallbackServer::parse_manual_callback_url(
+            "/oauth-callback?state=state-123&iss=https://accounts.google.com&code=4/0Abco6Uk&scope=email%20https://www.googleapis.com/auth/userinfo.email",
+            Some(state),
+        )
+        .unwrap();
+        assert_eq!(r5.code, "4/0Abco6Uk");
+        assert_eq!(r5.state, state);
+
+        // Chrome address bar copy without `http://` scheme
+        let r6 = OAuthCallbackServer::parse_manual_callback_url(
+            "localhost:53234/oauth-callback?state=state-123&iss=https://accounts.google.com&code=4/0Chrome",
+            Some(state),
+        )
+        .unwrap();
+        assert_eq!(r6.code, "4/0Chrome");
+        assert_eq!(r6.state, state);
+
+        // Raw query string containing `://` in `iss`
+        let r7 = OAuthCallbackServer::parse_manual_callback_url(
+            "state=state-123&iss=https://accounts.google.com&code=4/0RawQuery",
+            Some(state),
+        )
+        .unwrap();
+        assert_eq!(r7.code, "4/0RawQuery");
+        assert_eq!(r7.state, state);
+
         // State mismatch rejected
         let mismatch = OAuthCallbackServer::parse_manual_callback_url(
             "code=abc&state=wrong",
@@ -733,7 +782,10 @@ mod tests {
             tokio::spawn(async move { s.wait_for_callback(Some(5)).await })
         };
 
-        let callback_url = format!("{}?code=live_code_77&state={}", start.redirect_uri, start.state);
+        let callback_url = format!(
+            "{}?state={}&iss=https://accounts.google.com&code=live_code_77&scope=https://www.googleapis.com/auth/userinfo.email",
+            start.redirect_uri, start.state
+        );
         let resp = reqwest::get(&callback_url).await.unwrap();
         assert_eq!(resp.status(), reqwest::StatusCode::OK);
         let html = resp.text().await.unwrap();
