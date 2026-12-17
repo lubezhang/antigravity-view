@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ask as confirmDialog } from '@tauri-apps/plugin-dialog';
-import { Power, RefreshCw, Star, UserPlus } from 'lucide-react';
+import { Power, RefreshCw, UserPlus } from 'lucide-react';
 import type { Account, AppConfig, RefreshStatePayload } from '@/types/ipc';
 import { ipc, onEvent } from '@/lib/ipc';
 import { getQuotaColorVar, isWeeklyWindow, normalizeTier } from '@/lib/format';
@@ -13,7 +13,6 @@ import {
   clientDisplayName,
   formatDisplayEmail,
   getOverallQuotaPercent,
-  pickRecommendedAccount,
   projectEffectiveQuota,
 } from '@/features/accounts/AccountEntryCard';
 
@@ -142,20 +141,11 @@ export function TrayPopover() {
     () => accounts.find((a) => a.id === currentAccountId) ?? accounts[0] ?? null,
     [accounts, currentAccountId],
   );
-  const recommended = useMemo(
-    () => pickRecommendedAccount(accounts, currentAccount?.id ?? null),
-    [accounts, currentAccount],
-  );
   const others = useMemo(() => {
-    const recId = recommended?.id;
     return accounts
       .filter((a) => a.id !== currentAccount?.id)
-      .sort((a, b) => {
-        if (a.id === recId) return -1;
-        if (b.id === recId) return 1;
-        return (getOverallQuotaPercent(b) ?? -1) - (getOverallQuotaPercent(a) ?? -1);
-      });
-  }, [accounts, currentAccount, recommended]);
+      .sort((a, b) => (getOverallQuotaPercent(b) ?? -1) - (getOverallQuotaPercent(a) ?? -1));
+  }, [accounts, currentAccount]);
 
   const handleQuickSwitch = async (target: Account) => {
     const clientLabel = clientDisplayName(config?.lastLaunchClient);
@@ -290,21 +280,9 @@ export function TrayPopover() {
               >
                 切换至
               </span>
-              {recommended && (
-                <span
-                  className="inline-flex max-w-[210px] items-center gap-1 truncate text-[10.5px]"
-                  style={{ color: 'var(--color-green)' }}
-                >
-                  <Star size={9.5} fill="currentColor" className="shrink-0" />
-                  <span className="truncate">
-                    推荐 · {formatDisplayEmail(recommended.email, privacyMode)}
-                  </span>
-                </span>
-              )}
             </div>
             <div className="flex-1 overflow-y-auto px-2 py-1">
               {others.map((acc) => {
-                const isRec = acc.id === recommended?.id;
                 const isSwitching = refreshState.switchingAccountId === acc.id;
                 const isDisabled = acc.pending_oauth || acc.disabled;
                 const isHovered = hoverId === acc.id;
@@ -324,19 +302,11 @@ export function TrayPopover() {
                     }}
                   >
                     <span
-                      className={`truncate text-[12.5px] ${isRec ? 'font-medium' : 'font-normal'}`}
+                      className="truncate text-[12.5px] font-normal"
                       style={{ color: 'var(--text-primary)' }}
                     >
                       {formatDisplayEmail(acc.email, privacyMode)}
                     </span>
-                    {isRec && (
-                      <Star
-                        size={10}
-                        fill="currentColor"
-                        className="shrink-0"
-                        style={{ color: 'var(--color-green)' }}
-                      />
-                    )}
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
                       {isSwitching ? (
                         <SpinnerIcon size={12} color="var(--color-accent)" />

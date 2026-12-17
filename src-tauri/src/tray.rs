@@ -1,9 +1,12 @@
-//! Native macOS Menu Bar / Tray Icon with dynamic `tiny-skia` + `ab_glyph` quota rendering
-//! (with crisp 5x7 pixel-bitmap font fallback so rendering NEVER panics), popover positioning,
-//! macOS Vibrancy, and fallback context menu.
+//! Native macOS Menu Bar / Tray Icon with native AppKit `NSAttributedString` quota rendering
+//! (SF Pro monospaced digits, dynamic dark/light contrast colors, @2x pixel-aligned template icon),
+//! plus cross-platform `tiny-skia` + `ab_glyph` fallback, popover positioning, macOS Vibrancy, and context menu.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(not(target_os = "macos"))]
+use std::sync::OnceLock;
 
+#[cfg(not(target_os = "macos"))]
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use antigravity_core::domain::QuotaProjection;
 use antigravity_core::models::{Account, AppConfig, MenuBarQuotaLayout};
@@ -21,23 +24,19 @@ const MENU_ID_OPEN_MAIN: &str = "tray_open_main";
 const MENU_ID_REFRESH_ALL: &str = "tray_refresh_all";
 const MENU_ID_QUIT: &str = "tray_quit";
 
-// @2x Retina dimensions (logical height = 22pt -> 44px; brand icon = 18pt -> 36px)
+// @2x Retina dimensions (brand icon = 18pt -> 36px, exact 2:1 pixel match with tray-icon's 18pt height)
+#[cfg(not(target_os = "macos"))]
 const CANVAS_H: u32 = 44;
 const ICON_SIZE: u32 = 36;
 
+#[cfg(not(target_os = "macos"))]
 static LOADED_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
 
+#[cfg(not(target_os = "macos"))]
 fn load_system_font() -> Option<&'static FontArc> {
     LOADED_FONT
         .get_or_init(|| {
             let candidates = [
-                "/System/Library/Fonts/SFNSMono.ttf",
-                "/System/Library/Fonts/Monaco.ttf",
-                "/System/Library/Fonts/SFCompact.ttf",
-                "/System/Library/Fonts/SFNS.ttf",
-                "/Library/Fonts/SF-Mono-Medium.otf",
-                "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
-                "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
                 "C:\\Windows\\Fonts\\consolab.ttf",
@@ -55,25 +54,9 @@ fn load_system_font() -> Option<&'static FontArc> {
         .as_ref()
 }
 
-/// Detect whether the macOS menu bar is currently in dark mode.
+#[cfg(not(target_os = "macos"))]
 fn is_dark_appearance() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(output) = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "-g", "AppleInterfaceStyle"])
-            .output()
-        {
-            if output.status.success() {
-                let s = String::from_utf8_lossy(&output.stdout);
-                return s.trim().eq_ignore_ascii_case("dark");
-            }
-        }
-        false
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        true
-    }
+    true
 }
 
 /// Apply native macOS popover vibrancy to the `tray-popover` window if present.
@@ -152,20 +135,23 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| format!("build tray menu failed: {e}"))?;
 
     let initial_state = app.try_state::<Arc<AppState>>();
-    let (initial_img, is_template) = if let Some(st) = initial_state {
-        let cfg = st.config_store.load();
-        let cur = st.current_account();
-        render_tray_pixmap(&cfg, cur.as_ref())
+    let (initial_cfg, initial_cur) = if let Some(st) = initial_state {
+        (st.config_store.load(), st.current_account())
     } else {
-        render_tray_pixmap(&AppConfig::default(), None)
+        (AppConfig::default(), None)
     };
+
+    #[cfg(target_os = "macos")]
+    let (initial_img, is_template) = (render_brand_template_icon(), true);
+    #[cfg(not(target_os = "macos"))]
+    let (initial_img, is_template) = render_tray_pixmap(&initial_cfg, initial_cur.as_ref());
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .icon(initial_img)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("Antigravity View");
+        .tooltip(format_tray_tooltip(&initial_cfg, initial_cur.as_ref()));
 
     #[cfg(target_os = "macos")]
     {
@@ -214,6 +200,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .build(app)
         .map_err(|e| format!("build tray icon failed: {e}"))?;
 
+    #[cfg(target_os = "macos")]
+    refresh_tray_icon(app, &initial_cfg, initial_cur.as_ref());
+
     Ok(())
 }
 
@@ -222,15 +211,16 @@ pub fn refresh_tray_icon(app: &AppHandle, config: &AppConfig, current_account: O
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let (img, is_template) = render_tray_pixmap(config, current_account);
-    let _ = tray.set_icon(Some(img));
+
     #[cfg(target_os = "macos")]
     {
-        let _ = tray.set_icon_as_template(is_template);
+        macos_tray::apply_native_title(&tray, config, current_account);
     }
+
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = is_template;
+        let (img, _is_template) = render_tray_pixmap(config, current_account);
+        let _ = tray.set_icon(Some(img));
     }
 
     let tooltip = format_tray_tooltip(config, current_account);
@@ -324,15 +314,16 @@ fn short_label(id: &str) -> String {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn status_rgba(pct: i32) -> [u8; 4] {
     if pct < 0 {
-        [142, 142, 147, 255] // Gray #8E8E93
+        [168, 168, 174, 255]
     } else if pct <= 30 {
-        [255, 59, 48, 255] // Red #FF3B30
+        [255, 110, 102, 255] // Bright Coral Red #FF6E66
     } else if pct <= 60 {
-        [255, 149, 0, 255] // Orange #FF9500
+        [255, 184, 71, 255] // Bright Amber #FFB847
     } else {
-        [52, 199, 89, 255] // Green #34C759
+        [71, 224, 122, 255] // Bright Emerald #47E07A
     }
 }
 
@@ -344,10 +335,359 @@ fn pct_text(pct: i32) -> String {
     }
 }
 
-// MARK: - Dynamic @2x Pixmap Renderer
+fn extract_account_prefix(config: &AppConfig, current_account: Option<&Account>) -> String {
+    if !config.menu_bar_show_account_prefix {
+        return String::new();
+    }
+    current_account
+        .map(|acc| {
+            let local = acc.email.split('@').next().unwrap_or(&acc.email);
+            let p: String = local
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '.')
+                .take(4)
+                .collect();
+            if p.is_empty() {
+                String::new()
+            } else {
+                format!("{p} ")
+            }
+        })
+        .unwrap_or_default()
+}
+
+/// Pure 36x36 (@2x for 18pt) brand template icon for macOS menu bar.
+#[cfg(target_os = "macos")]
+fn render_brand_template_icon() -> Image<'static> {
+    let mut pixmap = Pixmap::new(ICON_SIZE, ICON_SIZE).expect("36x36 pixmap");
+    draw_brand_icon(&mut pixmap, 0.0, 0.0, ICON_SIZE as f32, [0, 0, 0, 255]);
+    let rgba = unpremultiply_rgba(pixmap.data());
+    Image::new_owned(rgba, ICON_SIZE, ICON_SIZE)
+}
+
+// MARK: - Native macOS AppKit `NSAttributedString` Menu Bar Renderer
+
+#[cfg(target_os = "macos")]
+mod macos_tray {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::AnyThread;
+    use objc2_app_kit::{
+        NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+        NSCellImagePosition, NSColor, NSFont, NSFontAttributeName, NSFontWeightMedium,
+        NSFontWeightSemibold, NSForegroundColorAttributeName, NSMutableParagraphStyle,
+        NSParagraphStyleAttributeName, NSStatusBarButton, NSStringDrawing, NSTextAlignment,
+        NSTextTab,
+    };
+    use objc2_core_foundation::CGFloat;
+    use objc2_foundation::{
+        MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSDictionary,
+        NSMutableAttributedString, NSString,
+    };
+
+    use super::{compute_status_bar_metrics, extract_account_prefix, pct_text};
+    use antigravity_core::models::{Account, AppConfig, MenuBarQuotaLayout};
+
+    pub(super) fn apply_native_title<R: tauri::Runtime>(
+        tray: &tauri::tray::TrayIcon<R>,
+        config: &AppConfig,
+        current_account: Option<&Account>,
+    ) {
+        if !config.menu_bar_quota_enabled {
+            let _ = tray.set_title(Some(""));
+            let _ = tray.with_inner_tray_icon(|inner| {
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return;
+                };
+                if let Some(status_item) = inner.ns_status_item() {
+                    if let Some(button) = status_item.button(mtm) {
+                        let empty = NSAttributedString::new();
+                        button.setAttributedTitle(&empty);
+                        sync_button_hit_target(&button);
+                    }
+                }
+            });
+            return;
+        }
+
+        let prefix = extract_account_prefix(config, current_account);
+        let metrics = compute_status_bar_metrics(
+            current_account,
+            config.menu_bar_quota_layout,
+            &config.menu_bar_antigravity_metric,
+        );
+        let stacked =
+            config.menu_bar_quota_layout == MenuBarQuotaLayout::Stacked && metrics.len() == 2;
+
+        let _ = tray.with_inner_tray_icon(move |inner| {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            let Some(status_item) = inner.ns_status_item() else {
+                return;
+            };
+            let Some(button) = status_item.button(mtm) else {
+                return;
+            };
+
+            let dark = is_dark_menu_bar(&button);
+            let attr = if stacked {
+                build_stacked_attributed_string(&prefix, &metrics[0], &metrics[1], dark)
+            } else {
+                build_horizontal_attributed_string(&prefix, &metrics, dark)
+            };
+
+            button.setImagePosition(NSCellImagePosition::ImageLeft);
+            button.setAttributedTitle(&attr);
+            sync_button_hit_target(&button);
+        });
+    }
+
+    fn is_dark_menu_bar(button: &NSStatusBarButton) -> bool {
+        let appearance = button.effectiveAppearance();
+        let names = unsafe { NSArray::from_slice(&[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) };
+        if let Some(best) = appearance.bestMatchFromAppearancesWithNames(&names) {
+            return best.to_string().contains("Dark");
+        }
+        appearance.name().to_string().contains("Dark")
+    }
+
+    /// High-contrast semantic quota color tuned for both dark and light macOS menu bars.
+    fn quota_color(pct: i32, dark: bool) -> Retained<NSColor> {
+        if pct < 0 {
+            return NSColor::labelColor().colorWithAlphaComponent(0.72);
+        }
+        if dark {
+            if pct <= 30 {
+                // Bright Coral Red (#FF6E66) — high legibility on dark translucent menu bar
+                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.43, 0.40, 1.0)
+            } else if pct <= 60 {
+                // Bright Amber (#FFB847)
+                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.72, 0.28, 1.0)
+            } else {
+                // Bright Emerald (#47E07A)
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.28, 0.88, 0.48, 1.0)
+            }
+        } else if pct <= 30 {
+            // Deep Crimson (#D60D1A)
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.84, 0.05, 0.10, 1.0)
+        } else if pct <= 60 {
+            // Deep Amber (#BD5700)
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.74, 0.34, 0.0, 1.0)
+        } else {
+            // Deep Emerald (#148F40)
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.08, 0.56, 0.25, 1.0)
+        }
+    }
+
+    fn append_segment(
+        target: &NSMutableAttributedString,
+        text: &str,
+        font: &NSFont,
+        color: &NSColor,
+        paragraph_style: Option<&NSMutableParagraphStyle>,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let ns_str = NSString::from_str(text);
+        let seg = unsafe {
+            let dict: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
+                if let Some(p) = paragraph_style {
+                    NSDictionary::from_slices(
+                        &[
+                            NSFontAttributeName,
+                            NSForegroundColorAttributeName,
+                            NSParagraphStyleAttributeName,
+                        ],
+                        &[
+                            &*(font as *const NSFont as *const AnyObject),
+                            &*(color as *const NSColor as *const AnyObject),
+                            &*(p as *const NSMutableParagraphStyle as *const AnyObject),
+                        ],
+                    )
+                } else {
+                    NSDictionary::from_slices(
+                        &[NSFontAttributeName, NSForegroundColorAttributeName],
+                        &[
+                            &*(font as *const NSFont as *const AnyObject),
+                            &*(color as *const NSColor as *const AnyObject),
+                        ],
+                    )
+                };
+            NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &ns_str,
+                Some(&dict),
+            )
+        };
+        target.appendAttributedString(&seg);
+    }
+
+    fn build_horizontal_attributed_string(
+        prefix: &str,
+        metrics: &[(String, i32)],
+        dark: bool,
+    ) -> Retained<NSAttributedString> {
+        let out = NSMutableAttributedString::new();
+
+        let spacer_font = NSFont::systemFontOfSize(8.0);
+        let primary_font =
+            unsafe { NSFont::monospacedDigitSystemFontOfSize_weight(12.5, NSFontWeightMedium) };
+        let label_font =
+            unsafe { NSFont::monospacedDigitSystemFontOfSize_weight(11.5, NSFontWeightMedium) };
+        let pct_font =
+            unsafe { NSFont::monospacedDigitSystemFontOfSize_weight(12.5, NSFontWeightSemibold) };
+
+        let primary_color = NSColor::labelColor();
+        let secondary_color = NSColor::labelColor().colorWithAlphaComponent(if dark { 0.80 } else { 0.72 });
+
+        // Small breathing space between the template icon and text
+        append_segment(&out, " ", &spacer_font, &primary_color, None);
+
+        if !prefix.is_empty() {
+            append_segment(&out, prefix, &primary_font, &primary_color, None);
+        }
+
+        for (idx, (label, pct)) in metrics.iter().enumerate() {
+            if idx > 0 {
+                append_segment(&out, " · ", &label_font, &secondary_color, None);
+            }
+            append_segment(
+                &out,
+                &format!("{label} "),
+                &label_font,
+                &secondary_color,
+                None,
+            );
+            let color = quota_color(*pct, dark);
+            append_segment(&out, &pct_text(*pct), &pct_font, &color, None);
+        }
+
+        out.into_super()
+    }
+
+    fn measure_width(text: &str, font: &NSFont) -> CGFloat {
+        if text.is_empty() {
+            return 0.0;
+        }
+        let ns_str = NSString::from_str(text);
+        unsafe {
+            let dict: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
+                NSDictionary::from_slices(
+                    &[NSFontAttributeName],
+                    &[&*(font as *const NSFont as *const AnyObject)],
+                );
+            ns_str.sizeWithAttributes(Some(&dict)).width.ceil()
+        }
+    }
+
+    fn build_stacked_attributed_string(
+        prefix: &str,
+        first: &(String, i32),
+        second: &(String, i32),
+        dark: bool,
+    ) -> Retained<NSAttributedString> {
+        let out = NSMutableAttributedString::new();
+
+        let compact_size: CGFloat = 9.5;
+        let line_height: CGFloat = 10.0;
+        let label_font = unsafe {
+            NSFont::monospacedDigitSystemFontOfSize_weight(compact_size, NSFontWeightMedium)
+        };
+        let pct_font = unsafe {
+            NSFont::monospacedDigitSystemFontOfSize_weight(compact_size, NSFontWeightSemibold)
+        };
+
+        let primary_color = NSColor::labelColor();
+        let secondary_color = NSColor::labelColor().colorWithAlphaComponent(if dark { 0.80 } else { 0.72 });
+
+        let lead_prefix = if prefix.is_empty() {
+            " ".to_string()
+        } else {
+            format!(" {prefix}")
+        };
+        let prefix_w = measure_width(&lead_prefix, &label_font);
+        let max_label_w = measure_width(&first.0, &label_font)
+            .max(measure_width(&second.0, &label_font));
+        let max_pct_w = measure_width("100%", &pct_font)
+            .max(measure_width(&pct_text(first.1), &pct_font))
+            .max(measure_width(&pct_text(second.1), &pct_font));
+        let tab_loc = (prefix_w + max_label_w + 5.0 + max_pct_w).ceil();
+
+        let empty_opts: Retained<NSDictionary<objc2_app_kit::NSTextTabOptionKey, AnyObject>> =
+            NSDictionary::new();
+        let right_tab = unsafe {
+            NSTextTab::initWithTextAlignment_location_options(
+                NSTextTab::alloc(),
+                NSTextAlignment::Right,
+                tab_loc,
+                &empty_opts,
+            )
+        };
+        let tabs = NSArray::from_retained_slice(&[right_tab]);
+
+        let p1 = NSMutableParagraphStyle::new();
+        p1.setMinimumLineHeight(line_height);
+        p1.setMaximumLineHeight(line_height);
+        p1.setLineSpacing(0.0);
+        p1.setTabStops(Some(&tabs));
+
+        let p2 = NSMutableParagraphStyle::new();
+        p2.setMinimumLineHeight(line_height);
+        p2.setMaximumLineHeight(line_height);
+        p2.setLineSpacing(0.0);
+        p2.setFirstLineHeadIndent(prefix_w);
+        p2.setTabStops(Some(&tabs));
+
+        // Row 1
+        append_segment(&out, &lead_prefix, &label_font, &primary_color, Some(&p1));
+        append_segment(
+            &out,
+            &format!("{}\t", first.0),
+            &label_font,
+            &secondary_color,
+            Some(&p1),
+        );
+        let c1 = quota_color(first.1, dark);
+        append_segment(
+            &out,
+            &format!("{}\n", pct_text(first.1)),
+            &pct_font,
+            &c1,
+            Some(&p1),
+        );
+
+        // Row 2
+        append_segment(
+            &out,
+            &format!("{}\t", second.0),
+            &label_font,
+            &secondary_color,
+            Some(&p2),
+        );
+        let c2 = quota_color(second.1, dark);
+        append_segment(&out, &pct_text(second.1), &pct_font, &c2, Some(&p2));
+
+        out.into_super()
+    }
+
+    /// Keep tray-icon's internal click-capturing `TaoTrayTarget` subview sized to the updated button frame.
+    fn sync_button_hit_target(button: &NSStatusBarButton) {
+        button.layoutSubtreeIfNeeded();
+        let bounds = button.bounds();
+        for subview in button.subviews() {
+            subview.setFrame(bounds);
+        }
+        objc2_app_kit::NSView::setNeedsDisplay(button, true);
+    }
+}
+
+// MARK: - Dynamic @2x Pixmap Renderer (Windows / Linux Fallback)
 
 /// Returns `(Image, is_template)`.
 /// `is_template` is `true` only when rendering the pure monochrome icon without colored quota labels.
+#[cfg(not(target_os = "macos"))]
 fn render_tray_pixmap(config: &AppConfig, current_account: Option<&Account>) -> (Image<'static>, bool) {
     let dark = is_dark_appearance();
     let primary_fg: [u8; 4] = if dark {
@@ -356,9 +696,9 @@ fn render_tray_pixmap(config: &AppConfig, current_account: Option<&Account>) -> 
         [29, 29, 31, 255]
     };
     let secondary_fg: [u8; 4] = if dark {
-        [182, 182, 190, 255]
+        [204, 204, 212, 255]
     } else {
-        [98, 98, 106, 255]
+        [88, 88, 96, 255]
     };
 
     // Windows system tray expects a crisp square icon; quota details are surfaced in tooltip & popover.
@@ -371,25 +711,7 @@ fn render_tray_pixmap(config: &AppConfig, current_account: Option<&Account>) -> 
         return (Image::new_owned(rgba, ICON_SIZE, ICON_SIZE), true);
     }
 
-    let prefix = if config.menu_bar_show_account_prefix {
-        current_account
-            .map(|acc| {
-                let local = acc.email.split('@').next().unwrap_or(&acc.email);
-                let p: String = local
-                    .chars()
-                    .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '.')
-                    .take(4)
-                    .collect();
-                if p.is_empty() {
-                    String::new()
-                } else {
-                    format!("{p} ")
-                }
-            })
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let prefix = extract_account_prefix(config, current_account);
 
     let metrics = compute_status_bar_metrics(
         current_account,
@@ -531,8 +853,9 @@ fn draw_brand_icon(pixmap: &mut Pixmap, ox: f32, oy: f32, size: f32, rgba: [u8; 
     }
 }
 
-// MARK: - Text Measurement & Rendering (`ab_glyph` + 5x7 Bitmap Fallback)
+// MARK: - Text Measurement & Rendering (`ab_glyph` + 5x7 Bitmap Fallback for non-macOS)
 
+#[cfg(not(target_os = "macos"))]
 fn measure_text(text: &str, px_size: f32) -> f32 {
     if let Some(font) = load_system_font() {
         let scaled = font.as_scaled(PxScale::from(px_size));
@@ -554,6 +877,7 @@ fn measure_text(text: &str, px_size: f32) -> f32 {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn draw_text(
     pixmap: &mut Pixmap,
     text: &str,
@@ -591,6 +915,7 @@ fn draw_text(
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn blend_pixel(pixmap: &mut Pixmap, x: i32, y: i32, rgba: [u8; 4], coverage: f32) {
     if x < 0 || y < 0 {
         return;
@@ -646,6 +971,7 @@ fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
 }
 
 /// Crisp built-in 5x7 pixel bitmap font fallback (zero external dependencies, never panics).
+#[cfg(not(target_os = "macos"))]
 fn draw_bitmap_text(
     pixmap: &mut Pixmap,
     text: &str,
@@ -681,6 +1007,7 @@ fn draw_bitmap_text(
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch {
         '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
