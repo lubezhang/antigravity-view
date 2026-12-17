@@ -8,6 +8,15 @@ Versions and release notes are automatically maintained by GitHub Actions on pus
 
 
 
+
+## [v0.9.3](https://github.com/lubezhang/antigravity-view/releases/tag/v0.9.3) - 2026-12-17
+
+### Documentation, CI & Chores
+
+- **release**: enforce updater signing gate and trim private key whitespace ([`cfc98bf`](https://github.com/lubezhang/antigravity-view/commit/cfc98bff8f4dab0e4648ca50a2d37bac84adb889))
+
+**Full Changelog**: [v0.9.2...v0.9.3](https://github.com/lubezhang/antigravity-view/compare/v0.9.2...v0.9.3)
+
 ## [v0.9.2](https://github.com/lubezhang/antigravity-view/releases/tag/v0.9.2) - 2026-12-17
 
 ### Bug Fixes
