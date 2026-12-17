@@ -1,34 +1,37 @@
 # Antigravity View
 
 [![CI](https://github.com/lubezhang/antigravity-view/actions/workflows/ci.yml/badge.svg)](https://github.com/lubezhang/antigravity-view/actions/workflows/ci.yml)
+[![Build Desktop Apps](https://github.com/lubezhang/antigravity-view/actions/workflows/build-apps.yml/badge.svg)](https://github.com/lubezhang/antigravity-view/actions/workflows/build-apps.yml)
 [![Release](https://github.com/lubezhang/antigravity-view/actions/workflows/release.yml/badge.svg)](https://github.com/lubezhang/antigravity-view/actions/workflows/release.yml)
 [![Latest Release](https://img.shields.io/github/v/release/lubezhang/antigravity-view)](https://github.com/lubezhang/antigravity-view/releases/latest)
 
-A lightweight desktop multi-account manager, local token usage analyzer, Gemini endpoint speed tester, and CLI/MCP automation toolkit for **Antigravity** (Desktop, IDE, and `agy` CLI). Built on **Tauri 2**, **Rust**, and **React 19 + TypeScript**, preserving 100% byte-level compatibility with `~/.antigravity_view`.
+A lightweight cross-platform desktop multi-account manager, local token usage analyzer, Gemini endpoint speed tester, and CLI/MCP automation toolkit for **Antigravity** (Desktop, IDE, and `agy` CLI). Built on **Tauri 2**, **Rust**, and **React 19 + TypeScript**, preserving 100% byte-level compatibility with `~/.antigravity_view`.
 
 ## Quick Facts
 
 | Property | Value |
 | :--- | :--- |
-| **Platform** | macOS 14.0+ (Apple Silicon / Intel) & Windows 10/11 (x64) |
+| **Platforms** | macOS 14.0+ (Apple Silicon / Intel) & Windows 10/11 (x64) |
 | **Tech Stack** | Tauri 2, Rust Cargo Workspace (Tokio, Rusqlite, Hyper/Rustls), React 19, TypeScript, Tailwind CSS v4 |
-| **App Bundle** | `/Applications/Antigravity View.app` (`identifier`: `com.antigravity.view`) |
-| **Embedded CLI** | `/Applications/Antigravity View.app/Contents/MacOS/antigravity-view-cli` (Tauri Sidecar) |
-| **MCP Server** | Stdio JSON-RPC 2.0 via `antigravity-view-cli mcp` (connects to running app) |
-| **Data Directory** | `~/.antigravity_view` (override via `ANTIGRAVITY_VIEW_DATA_DIR`, `0600`, AES-256-GCM) |
-| **Signing Status** | Ad-hoc signed (not Apple-notarized); use `scripts/install.sh` or `xattr` to avoid Gatekeeper blocks |
+| **Install Location** | macOS: `/Applications/Antigravity View.app` · Windows: `%LOCALAPPDATA%\Antigravity View\` (`com.antigravity.view`) |
+| **Embedded CLI** | macOS: `/Applications/Antigravity View.app/Contents/MacOS/antigravity-view-cli` · Windows: `antigravity-view-cli.exe` (Tauri Sidecar / standalone `.zip`) |
+| **MCP Server** | Stdio JSON-RPC 2.0 via `antigravity-view-cli mcp` (connects to running desktop app) |
+| **Data Directory** | `~/.antigravity_view` (`%USERPROFILE%\.antigravity_view` on Windows; override via `ANTIGRAVITY_VIEW_DATA_DIR`, `0600` on Unix, AES-256-GCM) |
+| **Signing Status** | CI builds are unsigned / ad-hoc signed — macOS: use `scripts/install.sh` or `xattr`; Windows: SmartScreen → **More info → Run anyway** |
 | **Deep Link Scheme** | `antigravity-view://` |
 
 ---
 
 ## For AI Agents
 
-If you are an AI agent installing, operating, or integrating with Antigravity View on macOS:
+If you are an AI agent installing, operating, or integrating with Antigravity View:
 
-1. **Install app + link CLI (no Gatekeeper prompt):**
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/lubezhang/antigravity-view/main/scripts/install.sh | bash -s -- --link-cli
-   ```
+1. **Install app + CLI:**
+   - **macOS (one-line, no Gatekeeper prompt):**
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/lubezhang/antigravity-view/main/scripts/install.sh | bash -s -- --link-cli
+     ```
+   - **Windows (x64):** Download and install `AntigravityView-v<version>-windows-x64-setup.exe` (or `.msi`) from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest); standalone CLI is also available as `antigravity-view-cli-v<version>-windows-x64.zip`.
 2. **Verify the running app and automation bridge:**
    ```bash
    antigravity-view-cli doctor --json
@@ -37,19 +40,21 @@ If you are an AI agent installing, operating, or integrating with Antigravity Vi
    ```bash
    antigravity-view-cli skill
    ```
-4. **Fix browser-downloaded Gatekeeper block (`"Antigravity View.app" Not Opened`):**
+4. **Fix browser-downloaded Gatekeeper block on macOS (`"Antigravity View.app" Not Opened`):**
    ```bash
    xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"
    ```
 5. **Connect via MCP** using the stdio server configuration in [MCP Server Integration](#mcp-server-integration).
 
-> **Prerequisite for CLI & MCP:** `Antigravity View.app` must be running because `antigravity-view-cli` communicates with the app over its local automation WebSocket server (`ws://127.0.0.1:19528`). All CLI commands support `--json` for machine-readable output and exit with code `1` on error.
+> **Prerequisite for CLI & MCP:** **Antigravity View** must be running because `antigravity-view-cli` communicates with the desktop app over its local automation WebSocket server (`ws://127.0.0.1:19528`). All CLI commands support `--json` for machine-readable output and exit with code `1` on error.
 
 ---
 
 ## Installation
 
-### Option 1: One-Line Terminal Install (Recommended — No Gatekeeper Prompt)
+### macOS (14.0+ · Apple Silicon & Intel)
+
+#### Option 1: One-Line Terminal Install (Recommended — No Gatekeeper Prompt)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lubezhang/antigravity-view/main/scripts/install.sh | bash
@@ -64,23 +69,34 @@ Optional flags (pass after `bash -s --`):
 | `--dir <path>` | Custom target directory (default: `/Applications`) |
 | `--no-launch` | Do not launch the app after installation |
 
-### Option 2: Manual Download (GitHub Releases)
+#### Option 2: Manual Download (`.dmg` / `.zip`)
 
-- **macOS**: Download the latest `.dmg` or `.zip` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest) and drag **Antigravity View.app** into `/Applications`. If macOS Gatekeeper prompts on first launch, run:
-  ```bash
-  xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"
-  ```
-- **Windows (10/11 x64)**: Download `AntigravityView-v<version>-windows-x64-setup.exe` (NSIS installer) or `AntigravityView-v<version>-windows-x64.msi` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest). If SmartScreen prompts on an unsigned CI build, click **More info → Run anyway**.
+1. Download the latest `.dmg` or `.zip` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest) and drag **Antigravity View.app** into `/Applications`.
+2. If macOS Gatekeeper prompts on first launch, run:
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Antigravity View.app"
+   ```
+
+### Windows (10 / 11 · x64)
+
+1. Download `AntigravityView-v<version>-windows-x64-setup.exe` (**NSIS installer**, recommended — supports English & Simplified Chinese wizard) or `AntigravityView-v<version>-windows-x64.msi` from [GitHub Releases](https://github.com/lubezhang/antigravity-view/releases/latest).
+2. Run the installer. WebView2 Runtime will be bootstrapped automatically if not already present.
+3. Because CI builds are unsigned, Windows SmartScreen may display **Windows protected your PC** on first launch — click **More info → Run anyway**.
+4. A standalone CLI sidecar archive is also published as `antigravity-view-cli-v<version>-windows-x64.zip`.
 
 ---
 
 ## CLI Reference
 
-Binary: `antigravity-view-cli` (bundled inside `/Applications/Antigravity View.app/Contents/MacOS/antigravity-view-cli`). Pass `--json` to any command for structured output.
+Binary:
+- **macOS**: `/Applications/Antigravity View.app/Contents/MacOS/antigravity-view-cli`
+- **Windows**: `%LOCALAPPDATA%\Antigravity View\antigravity-view-cli.exe` (or extracted from `antigravity-view-cli-v<version>-windows-x64.zip`)
+
+Pass `--json` to any command for structured machine-readable output.
 
 | Command | Description |
 | :--- | :--- |
-| `antigravity-view-cli doctor --json` | Verify connectivity to the running `Antigravity View.app` |
+| `antigravity-view-cli doctor --json` | Verify connectivity to the running Antigravity View app |
 | `antigravity-view-cli account platforms --json` | List supported client platforms |
 | `antigravity-view-cli account list <platform> --json` | List accounts for `<platform>` (`antigravity`, `antigravity_ide`, or `cli`; default: `antigravity`) |
 | `antigravity-view-cli account quota <platform> <account_id> [--refresh] --json` | Read cached quota (or force live refresh with `--refresh`) |
@@ -97,6 +113,8 @@ Binary: `antigravity-view-cli` (bundled inside `/Applications/Antigravity View.a
 
 Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, Claude Desktop, Cursor, Codex, etc.):
 
+**macOS:**
+
 ```json
 {
   "mcpServers": {
@@ -108,11 +126,24 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 }
 ```
 
+**Windows:**
+
+```json
+{
+  "mcpServers": {
+    "antigravity-view": {
+      "command": "C:\\Users\\<YourUser>\\AppData\\Local\\Antigravity View\\antigravity-view-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
 ### Exposed MCP Tools
 
 | Tool Name | Key Arguments | Description |
 | :--- | :--- | :--- |
-| `check_connection` | *(none)* | Check health and connectivity to `Antigravity View.app` |
+| `check_connection` | *(none)* | Check health and connectivity to Antigravity View |
 | `list_platforms` | *(none)* | List available client platforms |
 | `list_accounts` | `platform?` (`antigravity` \| `antigravity_ide` \| `cli`) | List managed accounts for a platform |
 | `get_account_quota` | `accountId`, `platform?` | Get cached quota status for an account |
@@ -128,10 +159,10 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 
 ### Multi-Account Management & Smart Switching
 - **Unified Client Support**: Manage accounts across Antigravity Desktop, Antigravity IDE, and `agy` CLI from one workspace.
-- **Flexible Views & Filters**: Grid, List, and Compact layouts with search, subscription tier filters (`ULTRA`, `PRO`, `PLUS`, `FREE`), and sorting (tier, quota, creation time, last switched).
+- **Dashboard & Flexible Views**: Interactive Dashboard with Account Orbit Map, plus Grid, List, and Compact account views with search, subscription tier filters (`ULTRA`, `PRO`, `PLUS`, `FREE`), and sorting (tier, quota, creation time, last switched).
 - **Live Quota Tracking & Projection**: 5-hour and weekly quota windows (Gemini, Claude / 3P, Carbon) with non-destructive local reset projection, weekly gating detection, Desktop CDP 90s capsule sync, and background refresh.
 - **Smart Auto-Switch & Safety**: Threshold-based auto-switching with anti-pingpong guards, 200-event switch audit history, batch delete with pause/resume, and a recoverable Recycle Bin.
-- **Multi-Source Import & RT Extractor**: Import via OAuth, Refresh Token/JSON, deep links, or read-only migration from `~/.cockpit_tools`; inspect/export Refresh Tokens via batch selection or Command Palette (`⌘K`).
+- **Multi-Source Import & RT Extractor**: Import via OAuth, Refresh Token/JSON, deep links, or read-only migration from `~/.cockpit_tools`; inspect/export Refresh Tokens via batch selection or Command Palette (`⌘K` / `Ctrl+K`).
 
 ### Real-Time Token Usage Analytics & Paid-Pool Runway Estimation
 - **Zero-Lock Local Scanning**: Read-only incremental scanning of `~/.gemini/antigravity` and `~/.gemini/antigravity-cli` with 128-bit `message_id` deduplication and exact vs. estimated token separation.
@@ -139,43 +170,56 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 - **Paid Account Pool Runway Estimator**: Weights paid tiers (`PLUS 0.5×`, `PRO 1×`, `ULTRA 5X`, `ULTRA 20X`), runs 30-day event-driven EDF simulation across Gemini shared pool & Claude/3P bottlenecks, self-calibrates capacity from local SQLite quota history, and deducts unreported post-refresh local spend.
 - **14-Day Coverage Forecast & Rehydrate Hook**: 14-day Pro coverage forecast modal and one-click management for the post-compaction context rehydrate hook.
 
-### Gemini Speed Test & Security
+### Gemini Speed Test, Security & Native Desktop UX
 - **Gemini Endpoint Speed Test**: Benchmarks DNS/TCP/TLS/TTFB latency, HTTP/2 reuse, large-context uploads (150KB/500KB/1.5MB), 4×300KB concurrency burst, 512KB downlink, and 10–180s idle keep-alive probing with system proxy detection and local history.
 - **Encrypted 2FA Vault**: Local AES-256-GCM encrypted TOTP vault with subkey derivation, `otpauth://` URI parsing, live 1s countdown rings, and crisp QR export.
-- **Native Desktop UX**: Dynamic dual-line menu bar quota tray icon + `330×440` frosted popover, Command Palette (`⌘K`), keyboard shortcuts, Dark/Light mode, local WebSocket automation server, and optional HTTP report server.
+- **Cross-Platform Desktop UX**: Liquid Glass UI with Dark/Light/System themes, dynamic dual-line quota tray icon on macOS, crisp square tray icon + live quota tooltip on Windows, `330×440` quick-switch popover, Command Palette (`⌘K` / `Ctrl+K`), local WebSocket automation server, and optional HTTP report server.
 
 ---
 
 ## Development & Build from Source
 
-**Requirements:** Node.js 22+, pnpm 10+, Rust 1.92+ toolchain, Xcode Command Line Tools (macOS) or Visual Studio C++ Build Tools + WebView2 (Windows).
+**Requirements:**
+- **Common**: Node.js 22+, pnpm 10+, Rust 1.92+ toolchain, Python 3 (for version sync scripts)
+- **macOS**: Xcode Command Line Tools
+- **Windows**: Visual Studio C++ Build Tools (MSVC), WebView2 Runtime, PowerShell 7 (`pwsh`), NSIS & WiX (included automatically on GitHub `windows-latest` runners)
 
 | Task | macOS Command | Windows (PowerShell) Command |
 | :--- | :--- | :--- |
 | Install frontend dependencies | `pnpm install` | `pnpm install` |
-| Run Rust workspace tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
 | Run frontend typecheck & build | `pnpm build` | `pnpm build` |
-| Build sidecar CLI (debug) | `./scripts/build-sidecar.sh debug` | `pwsh -File scripts/build-sidecar.ps1 -Profile debug` |
+| Build sidecar CLI (debug) | `pnpm build:sidecar:debug` | `pnpm build:sidecar:win:debug` |
+| Run Rust workspace tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
+| Run Rust Clippy | `cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` | `cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
 | Dev mode with Vite HMR | `pnpm tauri dev` | `pnpm tauri dev` |
 | Build release desktop bundle | `pnpm build:macos` → `build/Antigravity View.app` | `pnpm build:windows` → `build/windows/*.exe, *.msi` |
 | Package release artifacts | `pnpm package:macos` → `.dmg`, `.zip`, CLI `.tar.gz`, `SHA256SUMS.txt` | `pnpm package:windows` → `-setup.exe`, `.msi`, CLI `.zip`, `SHA256SUMS.txt` |
 
-> **GitHub Actions Automated Builds:**
-> - **CI (`ci.yml`)**: Runs macOS + Windows tests & Clippy on PRs, and builds & uploads Windows `.exe` / `.msi` installers as workflow artifacts.
-> - **Build Desktop Apps (`build-apps.yml`)**: Manual `workflow_dispatch` to build Windows, macOS, or both installers on any branch.
-> - **Release (`release.yml`)**: Builds macOS + Windows release artifacts in parallel on pushes to `main` and publishes a combined GitHub Release with merged `SHA256SUMS.txt`.
+> Native host builds automatically reuse `src-tauri/target/` across sidecar builds, tests, Clippy, and `tauri build` to avoid compiling workspace dependencies twice. To cross-compile for another architecture on the same OS (e.g. `x86_64-apple-darwin` on Apple Silicon), set `TARGET_TRIPLE=<triple>`.
+
+### GitHub Actions Automated Builds & Releases
+
+| Workflow | Trigger | What It Does |
+| :--- | :--- | :--- |
+| **[CI](.github/workflows/ci.yml)** | PR to `main` / manual | Runs frontend build, Rust unit tests, and Clippy on both `macos-15` and `windows-latest`, then packages & uploads Windows `.exe` / `.msi` / CLI `.zip` artifacts (14-day retention). |
+| **[Build Desktop Apps](.github/workflows/build-apps.yml)** | Manual (`workflow_dispatch`) | On-demand build on any branch for `windows`, `macos`, or `all`, uploading ready-to-install artifacts (30-day retention). |
+| **[Release](.github/workflows/release.yml)** | Push to `main` / manual | Calculates next SemVer, builds & tests macOS and Windows release artifacts in parallel, merges `SHA256SUMS.txt`, updates `CHANGELOG.md`, tags the commit, and publishes a unified multi-platform GitHub Release. |
 
 ### Repository Layout
 
 ```text
+.github/workflows/
+├── ci.yml                        # Dual-platform (macOS + Windows) CI test, Clippy & Windows installer check
+├── build-apps.yml                # On-demand desktop installer builds (windows / macos / all)
+└── release.yml                   # Parallel macOS + Windows release build, checksum merge & GitHub Release publish
 src/                              # React 19 + TypeScript + Tailwind CSS v4 frontend (Main Window + Tray Popover)
-├── components/                   # Unified toolbar, Command Palette, Design System & custom SVG icons
-├── features/                     # Accounts (7 modals), Token Usage & Runway, Speed Test, 2FA Vault, Settings, Tray Popover
+├── components/                   # Liquid Glass sidebar, top bar, Command Palette, Design System & SVG icons
+├── features/                     # Dashboard (Orbit Map), Accounts (7 modals), Token Usage & Runway, Speed Test, 2FA Vault, Settings, Tray Popover
 ├── lib/                          # Typed Tauri IPC client, formatters, synchronous RFC 6238 TOTP engine
 ├── stores/                       # Zustand reactive state store + Tauri event bridge
 └── types/                        # Exact Rust-aligned IPC DTO types
 src-tauri/                        # Tauri 2 Rust host + Cargo Workspace
-├── src/                          # Tauri shell, 72 IPC commands, 16 events, dynamic dual-line tray renderer
+├── src/                          # Tauri shell, 72 IPC commands, 16 events, cross-platform tray & popover
 ├── resources/                    # Bundled Desktop CDP scripts/zh-CN dictionaries & post-compact rehydrate hook
 └── crates/
     ├── antigravity-core/         # Pure domain models, AES-256-GCM/SafeStorage crypto, Protobuf, 6 SQLite stores, 7 engines
@@ -187,8 +231,8 @@ scripts/
 ├── sync-version.py               # Synchronizes SemVer across package.json, tauri.conf.json, and Cargo.toml
 ├── bundle-app.sh                 # Builds Tauri 2 macOS .app bundle with embedded CLI & ad-hoc signing
 ├── bundle-windows.ps1            # Builds Tauri 2 Windows NSIS (.exe) & MSI (.msi) bundles with embedded CLI
-├── package-release.sh            # macOS release packager (.dmg, .zip, CLI .tar.gz, SHA256SUMS.txt)
-├── package-release.ps1           # Windows release packager (-setup.exe, .msi, CLI .zip, SHA256SUMS.txt)
+├── package-release.sh            # macOS release packager (.dmg, .zip, CLI .tar.gz, SHA256SUMS*.txt)
+├── package-release.ps1           # Windows release packager (-setup.exe, .msi, CLI .zip, SHA256SUMS*.txt)
 ├── release-version.py            # Semantic versioning, multi-platform Release Notes & CHANGELOG.md automation
 └── install.sh                    # One-line macOS installer (SHA-256 verification & quarantine cleanup)
 ```
@@ -197,4 +241,4 @@ scripts/
 
 ## License
 
-TBD
+MIT
