@@ -18,6 +18,7 @@ A lightweight cross-platform desktop multi-account manager, local token usage an
 | **MCP Server** | Stdio JSON-RPC 2.0 via `antigravity-view-cli mcp` (connects to running desktop app) |
 | **Data Directory** | `~/.antigravity_view` (`%USERPROFILE%\.antigravity_view` on Windows; override via `ANTIGRAVITY_VIEW_DATA_DIR`, `0600` on Unix, AES-256-GCM) |
 | **Signing Status** | CI builds are unsigned / ad-hoc signed — macOS: use `scripts/install.sh` or `xattr`; Windows: SmartScreen → **More info → Run anyway** |
+| **Auto-Update** | Built-in Tauri Updater (`latest.json` + minisign verification) for macOS (`arm64` / `x86_64`) & Windows (`x64`) |
 | **Deep Link Scheme** | `antigravity-view://` |
 
 ---
@@ -170,10 +171,11 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 - **Paid Account Pool Runway Estimator**: Weights paid tiers (`PLUS 0.5×`, `PRO 1×`, `ULTRA 5X`, `ULTRA 20X`), runs 30-day event-driven EDF simulation across Gemini shared pool & Claude/3P bottlenecks, self-calibrates capacity from local SQLite quota history, and deducts unreported post-refresh local spend.
 - **14-Day Coverage Forecast & Rehydrate Hook**: 14-day Pro coverage forecast modal and one-click management for the post-compaction context rehydrate hook.
 
-### Gemini Speed Test, Security & Native Desktop UX
+### Gemini Speed Test, Security, Auto-Update & Native Desktop UX
 - **Gemini Endpoint Speed Test**: Benchmarks DNS/TCP/TLS/TTFB latency, HTTP/2 reuse, large-context uploads (150KB/500KB/1.5MB), 4×300KB concurrency burst, 512KB downlink, and 10–180s idle keep-alive probing with system proxy detection and local history.
 - **Encrypted 2FA Vault**: Local AES-256-GCM encrypted TOTP vault with subkey derivation, `otpauth://` URI parsing, live 1s countdown rings, and crisp QR export.
-- **Cross-Platform Desktop UX**: Liquid Glass UI with Dark/Light/System themes, dynamic dual-line quota tray icon on macOS, crisp square tray icon + live quota tooltip on Windows, `330×440` quick-switch popover, Command Palette (`⌘K` / `Ctrl+K`), local WebSocket automation server, and optional HTTP report server.
+- **In-App Auto-Updater**: Signed Tauri updater checking GitHub Releases (`latest.json`) across macOS (`arm64` / `x86_64`) and Windows (`x64`), with configurable check frequency, custom proxy/mirror support, cancellable downloads, skip-version / remind-later controls, sidecar-safe restart, and unified UI access from Sidebar, Settings, Tray Popover, and Command Palette.
+- **Cross-Platform Desktop UX**: Liquid Glass UI with Dark/Light/System themes, native AppKit dual-ring quota menu bar icon on macOS, crisp square tray icon + live quota tooltip on Windows, `330×440` quick-switch popover, Command Palette (`⌘K` / `Ctrl+K`), local WebSocket automation server, and optional HTTP report server.
 
 ---
 
@@ -191,7 +193,7 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 | Build sidecar CLI (debug) | `pnpm build:sidecar:debug` | `pnpm build:sidecar:win:debug` |
 | Run Rust workspace tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` | `cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
 | Run Rust Clippy | `cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` | `cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --lib --bins` |
-| Dev mode with Vite HMR | `pnpm tauri dev` | `pnpm tauri dev` |
+| Dev mode with Vite HMR | `pnpm dev:macos` (or `pnpm dev:app`) | `pnpm dev:windows` |
 | Build release desktop bundle | `pnpm build:macos` → `build/Antigravity View.app` | `pnpm build:windows` → `build/windows/*.exe, *.msi` |
 | Package release artifacts | `pnpm package:macos` → `.dmg`, `.zip`, CLI `.tar.gz`, `SHA256SUMS.txt` | `pnpm package:windows` → `-setup.exe`, `.msi`, CLI `.zip`, `SHA256SUMS.txt` |
 
@@ -203,7 +205,7 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 | :--- | :--- | :--- |
 | **[CI](.github/workflows/ci.yml)** | PR to `main` / manual | Runs frontend build, Rust unit tests, and Clippy on both `macos-15` and `windows-latest`, then packages & uploads Windows `.exe` / `.msi` / CLI `.zip` artifacts (14-day retention). |
 | **[Build Desktop Apps](.github/workflows/build-apps.yml)** | Manual (`workflow_dispatch`) | On-demand build on any branch for `windows`, `macos`, or `all`, uploading ready-to-install artifacts (30-day retention). |
-| **[Release](.github/workflows/release.yml)** | Push to `main` / manual | Calculates next SemVer, builds & tests macOS and Windows release artifacts in parallel, merges `SHA256SUMS.txt`, updates `CHANGELOG.md`, tags the commit, and publishes a unified multi-platform GitHub Release. |
+| **[Release](.github/workflows/release.yml)** | Push to `main` / manual | Calculates next SemVer, builds & tests macOS (`arm64` + `x86_64`) and Windows (`x64`) release artifacts in parallel, generates signed `latest.json` updater manifest, merges `SHA256SUMS.txt`, syncs version files & `CHANGELOG.md`, tags the commit, and atomically publishes a multi-platform GitHub Release. |
 
 ### Repository Layout
 
@@ -211,28 +213,30 @@ Register `antigravity-view-cli mcp` in any MCP-compatible client (Antigravity, C
 .github/workflows/
 ├── ci.yml                        # Dual-platform (macOS + Windows) CI test, Clippy & Windows installer check
 ├── build-apps.yml                # On-demand desktop installer builds (windows / macos / all)
-└── release.yml                   # Parallel macOS + Windows release build, checksum merge & GitHub Release publish
+└── release.yml                   # Parallel macOS (arm64/x86_64) + Windows release build, latest.json & atomic GitHub Release
 src/                              # React 19 + TypeScript + Tailwind CSS v4 frontend (Main Window + Tray Popover)
 ├── components/                   # Liquid Glass sidebar, top bar, Command Palette, Design System & SVG icons
-├── features/                     # Dashboard (Orbit Map), Accounts (7 modals), Token Usage & Runway, Speed Test, 2FA Vault, Settings, Tray Popover
+├── features/                     # Dashboard (Orbit Map), Accounts (7 modals), Token Usage & Runway, Speed Test, 2FA Vault, Settings, Auto-Updater, Tray Popover
 ├── lib/                          # Typed Tauri IPC client, formatters, synchronous RFC 6238 TOTP engine
-├── stores/                       # Zustand reactive state store + Tauri event bridge
+├── stores/                       # Zustand reactive state stores (appStore + updaterStore) & Tauri event bridge
 └── types/                        # Exact Rust-aligned IPC DTO types
 src-tauri/                        # Tauri 2 Rust host + Cargo Workspace
-├── src/                          # Tauri shell, 72 IPC commands, 16 events, cross-platform tray & popover
+├── src/                          # Tauri shell, 84 IPC commands, 19 events, auto-updater service, cross-platform tray & popover
 ├── resources/                    # Bundled Desktop CDP scripts/zh-CN dictionaries & post-compact rehydrate hook
 └── crates/
     ├── antigravity-core/         # Pure domain models, AES-256-GCM/SafeStorage crypto, Protobuf, 6 SQLite stores, 7 engines
     ├── antigravity-services/     # OAuth, switch coordinator, 3-channel quota, CDP, token scanner, speedtest, proxy, wakeup, WS/HTTP
     └── antigravity-cli/          # Standalone CLI & stdio JSON-RPC 2.0 MCP server (bundled as Tauri sidecar)
 scripts/
+├── dev.sh / dev.ps1              # Hot-reload Tauri 2 dev launchers (sidecar check, free Vite port, HMR + Rust rebuild)
 ├── build-sidecar.sh              # Builds antigravity-view-cli sidecar binary (macOS / Unix)
 ├── build-sidecar.ps1             # Builds antigravity-view-cli.exe sidecar binary (Windows PowerShell)
-├── sync-version.py               # Synchronizes SemVer across package.json, tauri.conf.json, and Cargo.toml
+├── sync-version.py               # Synchronizes SemVer across package.json, tauri.conf.json, Cargo.toml & Cargo.lock
 ├── bundle-app.sh                 # Builds Tauri 2 macOS .app bundle with embedded CLI & ad-hoc signing
 ├── bundle-windows.ps1            # Builds Tauri 2 Windows NSIS (.exe) & MSI (.msi) bundles with embedded CLI
-├── package-release.sh            # macOS release packager (.dmg, .zip, CLI .tar.gz, SHA256SUMS*.txt)
-├── package-release.ps1           # Windows release packager (-setup.exe, .msi, CLI .zip, SHA256SUMS*.txt)
+├── package-release.sh            # macOS release packager (.dmg, .zip, CLI .tar.gz, .sig, SHA256SUMS*.txt)
+├── package-release.ps1           # Windows release packager (-setup.exe, .msi, CLI .zip, .sig, SHA256SUMS*.txt)
+├── generate-updater-manifest.py  # Builds signed multi-platform Tauri updater manifest (latest.json)
 ├── release-version.py            # Semantic versioning, multi-platform Release Notes & CHANGELOG.md automation
 └── install.sh                    # One-line macOS installer (SHA-256 verification & quarantine cleanup)
 ```
