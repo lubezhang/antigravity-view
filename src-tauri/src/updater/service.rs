@@ -267,6 +267,25 @@ impl UpdaterManager {
             return next;
         }
 
+        if !has_effective_pubkey(app) {
+            if !manual {
+                return self.snapshot().state;
+            }
+            let err = UpdateError::new(
+                UpdateErrorCode::NotConfigured,
+                "当前构建尚未配置有效的 minisign 更新验签公钥，暂无法使用应用内更新。请前往 GitHub Releases 手动下载。",
+                Some("plugins.updater.pubkey is empty".to_string()),
+                false,
+                Some("open_release_page"),
+            );
+            let next = UpdateState::Error {
+                error: err,
+                info: None,
+            };
+            self.set_state_and_emit(app, next.clone());
+            return next;
+        }
+
         let resolved_proxy = match resolve_effective_proxy(&cfg) {
             Ok(p) => p,
             Err(detail) => {
@@ -1081,10 +1100,30 @@ pub fn classify_updater_error(raw: &str, during_download: bool) -> UpdateError {
             Some("open_release_page"),
         );
     }
-    if lower.contains("404") || lower.contains("not found") || lower.contains("target") {
+    if lower.contains("could not fetch a valid release json")
+        || lower.contains("valid release json")
+        || lower.contains("release not found")
+        || lower.contains("404")
+        || lower.contains("not found")
+        || lower.contains("target")
+    {
         return UpdateError::new(
             UpdateErrorCode::ManifestNotFound,
-            "远端暂未发布适配当前系统架构的更新清单或安装包，请前往 GitHub Releases 查看。",
+            "远端暂未发布有效的更新清单（latest.json）或适配当前系统架构的安装包，请前往 GitHub Releases 查看。",
+            Some(raw.to_string()),
+            true,
+            Some("open_release_page"),
+        );
+    }
+    if lower.contains("deserialize")
+        || lower.contains("missing field")
+        || lower.contains("invalid json")
+        || lower.contains("eof while parsing")
+        || lower.contains("expected value at line")
+    {
+        return UpdateError::new(
+            UpdateErrorCode::ManifestInvalid,
+            "远端更新清单格式异常，请稍后重试或前往 GitHub Releases 手动下载。",
             Some(raw.to_string()),
             true,
             Some("open_release_page"),
@@ -1147,5 +1186,12 @@ mod tests {
 
         let timeout = classify_updater_error("operation timed out", false);
         assert_eq!(timeout.code, UpdateErrorCode::Timeout);
+
+        let release_not_found =
+            classify_updater_error("Could not fetch a valid release JSON from the remote", false);
+        assert_eq!(release_not_found.code, UpdateErrorCode::ManifestNotFound);
+
+        let invalid_json = classify_updater_error("missing field `version` at line 1 column 2", false);
+        assert_eq!(invalid_json.code, UpdateErrorCode::ManifestInvalid);
     }
 }
